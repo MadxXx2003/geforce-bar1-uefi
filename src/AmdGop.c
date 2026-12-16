@@ -178,48 +178,53 @@ DisconnectAmdGopDriver(
   EFI_STATUS Status;
   EFI_HANDLE OldHandle;
   EFI_GRAPHICS_OUTPUT_PROTOCOL *OldGop;
+  BOOLEAN ContextReady;
 
   if (Context == NULL || Controller == NULL) return EFI_INVALID_PARAMETER;
-  SetMem(Context, sizeof(*Context), 0);
+  ContextReady = (Context->Binding != NULL &&
+                  Context->ControllerHandle == Controller &&
+                  Context->AgentHandle == Agent);
 
-  Status = OpenAmdGop(Agent, &OldHandle, &OldGop);
-  if (EFI_ERROR(Status)) return Status;
-  if (OldGop->Mode == NULL || OldGop->Mode->Info == NULL ||
-      OldGop->Mode->FrameBufferSize == 0 ||
-      OldGop->Mode->FrameBufferBase < OLD_BAR0_BASE ||
-      OldGop->Mode->FrameBufferBase >= OLD_BAR0_BASE + OLD_BAR0_SIZE ||
-      OldGop->Mode->FrameBufferSize >
-        OLD_BAR0_BASE + OLD_BAR0_SIZE - OldGop->Mode->FrameBufferBase) {
+  if (!ContextReady) {
+    SetMem(Context, sizeof(*Context), 0);
+    Status = OpenAmdGop(Agent, &OldHandle, &OldGop);
+    if (EFI_ERROR(Status)) return Status;
+    if (OldGop->Mode == NULL || OldGop->Mode->Info == NULL ||
+        OldGop->Mode->FrameBufferSize == 0) {
+      CloseAmdGop(Agent, OldHandle);
+      return EFI_COMPROMISED_DATA;
+    }
+    Bar1LogPrint(L"AMD GOP: current Clover instance=%p mode=%u framebuffer=0x%016Lx size=0x%Lx\\n",
+                 OldHandle, OldGop->Mode->Mode,
+                 OldGop->Mode->FrameBufferBase,
+                 (UINT64)OldGop->Mode->FrameBufferSize);
     CloseAmdGop(Agent, OldHandle);
-    return EFI_COMPROMISED_DATA;
+
+    Status = FindBoundVideoDriver(Agent, Controller, Context);
+    if (EFI_ERROR(Status)) return Status;
   }
-  Bar1LogPrint(L"AMD GOP: old Clover instance=%p mode=%u framebuffer=0x%016Lx size=0x%Lx\n",
-               OldHandle, OldGop->Mode->Mode, OldGop->Mode->FrameBufferBase,
-               (UINT64)OldGop->Mode->FrameBufferSize);
-  CloseAmdGop(Agent, OldHandle);
 
-  Status = FindBoundVideoDriver(Agent, Controller, Context);
-  if (EFI_ERROR(Status)) return Status;
+  // If a previous ConnectController attempt failed before creating a child,
+  // the driver is already disconnected; there is nothing left to Stop().
+  Status = OpenAmdGop(Agent, &OldHandle, &OldGop);
+  if (Status == EFI_NOT_FOUND && Context->Disconnected) return EFI_SUCCESS;
+  if (EFI_ERROR(Status) && Status != EFI_NOT_FOUND) return Status;
+  if (!EFI_ERROR(Status)) CloseAmdGop(Agent, OldHandle);
 
-  Bar1LogEvent(L"AMD GOP: disconnecting Clover video driver; Stop() will remove old GOP child");
+  Bar1LogEvent(L"AMD GOP: disconnecting Clover video driver; its Stop() removes the GOP child");
   Status = gBS->DisconnectController(Controller, Context->DriverImageHandle, NULL);
   Bar1LogStatus(L"AMD GOP: DisconnectController", Status);
-  if (EFI_ERROR(Status)) {
-    gBS->CloseProtocol(Context->BindingHandle, &gEfiDriverBindingProtocolGuid,
-                       Agent, NULL);
-    SetMem(Context, sizeof(*Context), 0);
-    return Status;
-  }
+  if (EFI_ERROR(Status)) return Status;
   Context->Disconnected = TRUE;
 
   Status = OpenAmdGop(Agent, &OldHandle, &OldGop);
   if (!EFI_ERROR(Status)) {
     CloseAmdGop(Agent, OldHandle);
-    Bar1LogPrint(L"AMD GOP: old GOP child remains after disconnect; aborting before BAR writes\n");
+    Bar1LogPrint(L"AMD GOP: GOP child remains after successful disconnect\\n");
     return EFI_DEVICE_ERROR;
   }
   if (Status != EFI_NOT_FOUND) return Status;
-  Bar1LogEvent(L"AMD GOP: old GOP child removed; Clover private mode state discarded");
+  Bar1LogEvent(L"AMD GOP: Clover GOP child removed; private mode state discarded");
   return EFI_SUCCESS;
 }
 
