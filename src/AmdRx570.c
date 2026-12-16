@@ -507,6 +507,7 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
 
     // Stop Clover's existing video driver on RX 570 04:00.0. Its own
     // Stop() removes the old GOP child and frees the private VBE mode state.
+    GopContextInitialized = TRUE;
     Status = DisconnectAmdGopDriver(ImageHandle,
                                     Records[GpuIndex].Handle,
                                     &GopContext);
@@ -514,7 +515,6 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
       Bar1LogPrint(L"ABORT: could not remove the existing Clover GOP cleanly: %r\n", Status);
       goto Exit;
     }
-    GopContextInitialized = TRUE;
     Bar1LogEvent(L"Old Clover GOP removed; starting the narrowly-scoped PCI transaction");
 
     Bar1LogPrint(L"TRANSACTION SNAPSHOT: GPU command=%04x bridge command=%04x ReBAR ctrl=%08x\n",
@@ -621,7 +621,14 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
     // a new GOP child using Clover's existing BiosVideoNew implementation.
     TxStatus = ConnectAmdGopDriver(&GopContext);
     if (EFI_ERROR(TxStatus)) {
-      Bar1LogPrint(L"AMD GOP reconnect failed after BAR move: %r; rolling back PCI registers.\n", TxStatus);
+      Bar1LogPrint(L"AMD GOP reconnect failed after BAR move: %r; checking for a partial child before rollback.\n", TxStatus);
+      if (EFI_ERROR(DisconnectAmdGopDriver(ImageHandle,
+                                           Records[GpuIndex].Handle,
+                                           &GopContext))) {
+        Bar1LogPrint(L"FATAL: partial Clover GOP state could not be disconnected; leaving new PCI mapping intact.\n");
+        Status = EFI_ABORTED;
+        goto Exit;
+      }
       goto Rollback;
     }
 
