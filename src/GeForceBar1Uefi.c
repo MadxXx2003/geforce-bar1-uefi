@@ -14,9 +14,6 @@ EFI_STATUS
 EFIAPI
 RunAmdRx570Transaction(IN EFI_HANDLE ImageHandle);
 
-EFI_STATUS
-EFIAPI
-BootWindows(IN EFI_HANDLE ImageHandle);
 
 EFI_STATUS
 EFIAPI
@@ -40,17 +37,14 @@ UefiMain(
 
   Status = RunAmdRx570Transaction(ImageHandle);
   if (EFI_ERROR(Status)) {
-    Bar1LogPrint(L"AMD PCI remap transaction failed: %r\n", Status);
-    Bar1LogPrint(L"Windows chain-loading is intentionally skipped.\n");
+    Bar1LogPrint(L"AMD PCI remap transaction failed: %r\\n", Status);
+    Bar1LogPrint(L"Windows chain-loading is disabled; returning to Clover.\\n");
     Bar1LogStatus(L"AMD RX 570 transaction failed", Status);
-    Bar1LogClose();
-    return Status;
+  } else {
+    Bar1LogPrint(L"AMD PCI remap transaction passed. Windows chain-loading is disabled; returning to Clover.\\n");
+    Bar1LogEvent(L"AMD PCI remap transaction passed; Windows chain-loading disabled");
   }
 
-  Bar1LogPrint(L"AMD PCI remap transaction passed; chain-loading Windows.\n");
-  Bar1LogEvent(L"AMD PCI remap transaction passed");
-  Status = BootWindows(ImageHandle);
-  Bar1LogStatus(L"BootWindows returned", Status);
   Bar1LogClose();
   return Status;
 }
