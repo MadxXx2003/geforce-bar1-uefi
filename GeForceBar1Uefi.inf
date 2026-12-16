@@ -38,3 +38,4 @@
   gEfiDriverBindingProtocolGuid
   gEfiPciRootBridgeIoProtocolGuid
   gEfiPciHostBridgeResourceAllocationProtocolGuid
+  gEfiAcpiTableProtocolGuid
