@@ -26,6 +26,7 @@
   UefiBootServicesTableLib
   UefiLib
   MemoryAllocationLib
+  BaseMemoryLib
   DevicePathLib
   PrintLib
 
