@@ -16,6 +16,7 @@
 #include <Library/UefiBootServicesTableLib.h>
 #include <Library/BaseMemoryLib.h>
 #include "Bar1Log.h"
+#include "AmdGop.h"
 #include <Library/UefiLib.h>
 #include <Library/MemoryAllocationLib.h>
 
@@ -303,7 +304,11 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
   UINTN Bus;
   UINTN Device;
   UINTN Function;
+  AMD_GOP_DRIVER_CONTEXT GopContext;
+  BOOLEAN GopContextInitialized;
 
+  SetMem(&GopContext, sizeof(GopContext), 0);
+  GopContextInitialized = FALSE;
   Handles = NULL;
   Records = NULL;
   Count = 0;
@@ -500,6 +505,18 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
       goto Exit;
     }
 
+    // Stop Clover's existing video driver on RX 570 04:00.0. Its own
+    // Stop() removes the old GOP child and frees the private VBE mode state.
+    Status = DisconnectAmdGopDriver(ImageHandle,
+                                    Records[GpuIndex].Handle,
+                                    &GopContext);
+    if (EFI_ERROR(Status)) {
+      Bar1LogPrint(L"ABORT: could not remove the existing Clover GOP cleanly: %r\n", Status);
+      goto Exit;
+    }
+    GopContextInitialized = TRUE;
+    Bar1LogEvent(L"Old Clover GOP removed; starting the narrowly-scoped PCI transaction");
+
     Bar1LogPrint(L"TRANSACTION SNAPSHOT: GPU command=%04x bridge command=%04x ReBAR ctrl=%08x\n",
           (UINT16)GpuCmdStatus, (UINT16)BridgeCmdStatus, OldRebarCtrl);
     Bar1LogPrint(L"TRANSACTION SNAPSHOT: bridge pref=%08x upperBase=%08x upperLimit=%08x\n",
@@ -599,9 +616,31 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
       TxStatus = EFI_DEVICE_ERROR; goto Rollback;
     }
 
-    Bar1LogPrint(L"WARNING: AMD GOP was not reinitialized; do not use the Clover shell after this BAR move. Reboot/reset before continuing.\n");
+    // Reconnect the exact Clover driver image that owned this controller.
+    // UEFI calls its Start(), which re-runs Clover's VBE discovery and creates
+    // a new GOP child using Clover's existing BiosVideoNew implementation.
+    TxStatus = ConnectAmdGopDriver(&GopContext);
+    if (EFI_ERROR(TxStatus)) {
+      Bar1LogPrint(L"AMD GOP reconnect failed after BAR move: %r; rolling back PCI registers.\n", TxStatus);
+      goto Rollback;
+    }
 
-    Bar1LogPrint(L"TRANSACTION PASS: RX 570 BAR0=4GiB at 0x%016Lx, BAR2 at 0x%016Lx; only 00:07.0 window changed.\n",
+    TxStatus = VerifyAmdGopFramebuffer(ImageHandle,
+                                       AMD_TARGET_BAR0_BASE,
+                                       AMD_TARGET_BAR0_SIZE);
+    if (EFI_ERROR(TxStatus)) {
+      Bar1LogPrint(L"Fresh Clover GOP did not publish a framebuffer inside new BAR0; disconnecting before rollback.\n");
+      if (EFI_ERROR(DisconnectAmdGopDriver(ImageHandle,
+                                           Records[GpuIndex].Handle,
+                                           &GopContext))) {
+        Bar1LogPrint(L"FATAL: invalid GOP could not be disconnected; leaving new PCI mapping intact.\n");
+        Status = EFI_ABORTED;
+        goto Exit;
+      }
+      goto Rollback;
+    }
+
+    Bar1LogPrint(L"TRANSACTION PASS: RX 570 BAR0=4GiB at 0x%016Lx, BAR2 at 0x%016Lx; Clover GOP freshly recreated and verified.\n",
           AMD_TARGET_BAR0_BASE, AMD_TARGET_BAR2_BASE);
     Bar1LogPrint(L"WARNING: Clover/Windows ACPI resource descriptions have not been rewritten; validate Windows enumeration before normal use.\n");
     Status = EFI_SUCCESS;
@@ -624,11 +663,37 @@ Rollback:
     if (EFI_ERROR(Write32(Bridge, PCI_CFG_PREF_LIMIT_UPPER, OldPrefLimitHi))) RollbackStatus = EFI_DEVICE_ERROR;
     if (EFI_ERROR(Write32(Bridge, PCI_CFG_PREF_WINDOW, OldPref))) RollbackStatus = EFI_DEVICE_ERROR;
     if (EFI_ERROR(Write16(Gpu, PCI_CFG_COMMAND, (UINT16)GpuCmdStatus))) RollbackStatus = EFI_DEVICE_ERROR;
+
+    // Recreate Clover's GOP on the original BAR aperture after a successful
+    // PCI rollback. Do not reconnect if register restoration itself failed.
+    if (!EFI_ERROR(RollbackStatus) && GopContextInitialized &&
+        GopContext.Disconnected) {
+      EFI_STATUS GopStatus;
+      GopStatus = ConnectAmdGopDriver(&GopContext);
+      if (EFI_ERROR(GopStatus)) {
+        Bar1LogPrint(L"ROLLBACK: Clover GOP could not be recreated on restored BARs: %r\n", GopStatus);
+        RollbackStatus = EFI_DEVICE_ERROR;
+      } else {
+        GopStatus = VerifyAmdGopFramebuffer(ImageHandle,
+                                             0x00000000E0000000ULL,
+                                             0x0000000010000000ULL);
+        if (EFI_ERROR(GopStatus)) {
+          Bar1LogPrint(L"ROLLBACK: restored Clover GOP framebuffer verification failed: %r\n", GopStatus);
+          RollbackStatus = EFI_DEVICE_ERROR;
+        }
+      }
+    }
+
     Bar1LogPrint(L"ROLLBACK %s\n", EFI_ERROR(RollbackStatus) ? L"FAILED - do not continue boot" : L"completed");
     Status = EFI_ERROR(RollbackStatus) ? EFI_ABORTED : TxStatus;
   }
 
 Exit:
+    if (GopContextInitialized) {
+      if (GopContext.Disconnected)
+        Bar1LogPrint(L"WARNING: Clover video driver remains disconnected; do not continue boot.\n");
+      ReleaseAmdGopDriverContext(&GopContext);
+    }
   for (I = 0; I < Count; I++) {
     if (Records[I].PciIo != NULL) {
       gBS->CloseProtocol(Records[I].Handle, &gEfiPciIoProtocolGuid,
