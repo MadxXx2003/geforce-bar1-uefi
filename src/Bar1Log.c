@@ -13,13 +13,15 @@
 
 STATIC EFI_FILE_PROTOCOL *mLogFile = NULL;
 STATIC UINT64 mSequence = 0;
+STATIC CHAR16 mDiagnosticLine[1024];
+STATIC UINTN mDiagnosticLength = 0;
 
 STATIC
 EFI_STATUS
 WriteRecord(IN CONST CHAR16 *Message)
 {
   EFI_STATUS Status;
-  CHAR16 Line[512];
+  CHAR16 Line[1024];
   UINTN Bytes;
   UINTN Written;
 
@@ -49,6 +51,46 @@ WriteRecord(IN CONST CHAR16 *Message)
   }
 
   return mLogFile->Flush(mLogFile);
+}
+
+STATIC
+VOID
+FlushDiagnosticLine(VOID)
+{
+  if (mDiagnosticLength != 0) {
+    mDiagnosticLine[mDiagnosticLength] = L'\0';
+    WriteRecord(mDiagnosticLine);
+    mDiagnosticLength = 0;
+  }
+}
+
+VOID
+EFIAPI
+Bar1LogPrint(IN CONST CHAR16 *Format, ...)
+{
+  VA_LIST Args;
+  CHAR16 Buffer[1024];
+  UINTN I;
+  CHAR16 Ch;
+
+  if (Format == NULL) return;
+  VA_START(Args, Format);
+  UnicodeVSPrint(Buffer, sizeof(Buffer), Format, Args);
+  VA_END(Args);
+
+  Print(L"%s", Buffer);
+  for (I = 0; Buffer[I] != L'\0'; I++) {
+    Ch = Buffer[I];
+    if (Ch == L'\r') continue;
+    if (Ch == L'\n') {
+      FlushDiagnosticLine();
+      continue;
+    }
+    if (mDiagnosticLength >= (sizeof(mDiagnosticLine) / sizeof(mDiagnosticLine[0])) - 1) {
+      FlushDiagnosticLine();
+    }
+    mDiagnosticLine[mDiagnosticLength++] = Ch;
+  }
 }
 
 EFI_STATUS
@@ -206,6 +248,7 @@ VOID
 EFIAPI
 Bar1LogClose(VOID)
 {
+  FlushDiagnosticLine();
   if (mLogFile != NULL) {
     WriteRecord(L"Logger closing");
     mLogFile->Close(mLogFile);
