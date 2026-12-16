@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-/** @file AMD RX 570 GOP framebuffer descriptor relocation. */
+/** @file AMD RX 570 GOP reinitialization after BAR relocation. */
 #include <Uefi.h>
 #include <Protocol/PciIo.h>
 #include <Protocol/GraphicsOutput.h>
@@ -204,6 +204,50 @@ TestAmdGopBlt(IN EFI_GRAPHICS_OUTPUT_PROTOCOL *Gop)
   return EFI_ERROR(ReadStatus) ? ReadStatus : WriteStatus;
 }
 
+/*
+ * A GOP framebuffer address is driver-owned state, not an application-owned
+ * descriptor that can safely be edited. SetMode is the standard GOP entry
+ * point that gives the implementation an opportunity to rebuild its internal
+ * framebuffer mapping after PCI BAR changes. We require it to publish the
+ * expected BAR-relative address; otherwise the transaction must roll back.
+ */
+STATIC
+EFI_STATUS
+ReinitializeAmdGop(
+  IN EFI_GRAPHICS_OUTPUT_PROTOCOL *Gop,
+  IN UINT32 ModeNumber,
+  IN UINT64 ExpectedBase,
+  IN UINTN ExpectedSize
+  )
+{
+  EFI_STATUS Status;
+
+  if (Gop == NULL || Gop->Mode == NULL || Gop->SetMode == NULL) {
+    return EFI_UNSUPPORTED;
+  }
+
+  Bar1LogPrint(L"AMD GOP: calling SetMode(%u) to rebuild driver framebuffer mapping.\n",
+               ModeNumber);
+  Status = Gop->SetMode(Gop, ModeNumber);
+  Bar1LogStatus(L"AMD GOP SetMode reinitialization", Status);
+  if (EFI_ERROR(Status)) return Status;
+
+  if (Gop->Mode == NULL || Gop->Mode->Info == NULL ||
+      Gop->Mode->Mode != ModeNumber ||
+      Gop->Mode->FrameBufferBase != ExpectedBase ||
+      Gop->Mode->FrameBufferSize != ExpectedSize) {
+    if (Gop->Mode != NULL) {
+      Bar1LogPrint(L"AMD GOP mapping mismatch: mode=%u base=0x%016Lx size=0x%Lx expectedBase=0x%016Lx expectedSize=0x%Lx\n",
+                   Gop->Mode->Mode, Gop->Mode->FrameBufferBase,
+                   (UINT64)Gop->Mode->FrameBufferSize, ExpectedBase,
+                   (UINT64)ExpectedSize);
+    }
+    return EFI_DEVICE_ERROR;
+  }
+
+  return TestAmdGopBlt(Gop);
+}
+
 EFI_STATUS
 EFIAPI
 RelocateAmdGopFramebuffer(
@@ -238,32 +282,18 @@ RelocateAmdGopFramebuffer(
   }
 
   NewBase = AMD_NEW_BAR0_BASE + Offset;
-  Bar1LogPrint(L"AMD GOP relocate: old=0x%016Lx offset=0x%Lx new=0x%016Lx size=0x%Lx\n",
+  Bar1LogPrint(L"AMD GOP reinit: old=0x%016Lx offset=0x%Lx expectedNew=0x%016Lx size=0x%Lx\n",
                Snapshot->FrameBufferBase, Offset, NewBase,
                (UINT64)Snapshot->FrameBufferSize);
 
-  // GOP publishes the framebuffer's physical base in Mode. Relocate that
-  // descriptor by preserving its exact offset within BAR0; do not change the
-  // mode, resolution, stride, pixel format, or framebuffer size.
-  Gop->Mode->FrameBufferBase = NewBase;
-  if (Gop->Mode->FrameBufferBase != NewBase ||
-      Gop->Mode->FrameBufferBase - AMD_NEW_BAR0_BASE != Offset) {
-    Status = EFI_DEVICE_ERROR;
-    Gop->Mode->FrameBufferBase = Snapshot->FrameBufferBase;
-    goto Done;
-  }
-  Bar1LogPrint(L"AMD GOP offset check: oldOffset=0x%Lx newOffset=0x%Lx PASS\n",
-               Snapshot->FrameBufferBase - AMD_OLD_BAR0_BASE,
-               Gop->Mode->FrameBufferBase - AMD_NEW_BAR0_BASE);
-
-  Status = TestAmdGopBlt(Gop);
+  Status = ReinitializeAmdGop(Gop, Snapshot->ModeNumber, NewBase,
+                              Snapshot->FrameBufferSize);
   if (EFI_ERROR(Status)) {
-    Bar1LogPrint(L"AMD GOP relocated BLT failed; restoring original descriptor.\n");
-    Gop->Mode->FrameBufferBase = Snapshot->FrameBufferBase;
+    Bar1LogPrint(L"AMD GOP driver did not establish a verified new framebuffer mapping; PCI transaction must roll back.\n");
     goto Done;
   }
 
-  Bar1LogPrint(L"AMD GOP descriptor relocated and BLT round-trip passed.\n");
+  Bar1LogPrint(L"AMD GOP driver SetMode reinitialization and BLT checks passed; no GOP mode descriptor was edited by the application.\n");
 
 Done:
   CloseAmdGop(ImageHandle, Handle);
@@ -286,12 +316,17 @@ RestoreAmdGopFramebuffer(
   Gop = NULL;
   Status = OpenAmdGop(ImageHandle, &Handle, &Gop);
   Bar1LogStatus(L"AMD GOP rollback: reopen GOP", Status);
-  if (!EFI_ERROR(Status) && Handle == Snapshot->Handle &&
-      Gop->Mode != NULL) {
-    Gop->Mode->FrameBufferBase = Snapshot->FrameBufferBase;
-    Bar1LogEvent(L"AMD GOP rollback: original framebuffer descriptor restored");
+  if (!EFI_ERROR(Status) && Handle == Snapshot->Handle) {
+    Status = ReinitializeAmdGop(Gop, Snapshot->ModeNumber,
+                                Snapshot->FrameBufferBase,
+                                Snapshot->FrameBufferSize);
+    Bar1LogStatus(L"AMD GOP rollback: restore original mode/mapping", Status);
   } else if (!EFI_ERROR(Status)) {
-    Bar1LogEvent(L"AMD GOP rollback: handle/mode changed; descriptor not modified");
+    Bar1LogEvent(L"AMD GOP rollback: handle changed; refusing to edit another GOP instance");
+    Status = EFI_ABORTED;
+  }
+  if (EFI_ERROR(Status)) {
+    Bar1LogPrint(L"WARNING: GOP rollback/reinitialization failed: %r\n", Status);
   }
   if (Handle != NULL) CloseAmdGop(ImageHandle, Handle);
 }
