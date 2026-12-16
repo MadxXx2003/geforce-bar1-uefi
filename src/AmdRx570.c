@@ -654,6 +654,96 @@ BridgeCoversRange(
   return (Base >= BaseField && End <= LimitField);
 }
 
+
+#define AMD_TARGET_BAR0_BASE       0x0000000300000000ULL
+#define AMD_TARGET_BAR0_SIZE       0x0000000100000000ULL
+#define AMD_TARGET_BAR2_BASE       0x0000000400000000ULL
+#define AMD_TARGET_BAR2_SIZE       0x0000000000200000ULL
+#define AMD_TARGET_PREF_LOW        0x00100001U
+#define AMD_TARGET_PREF_BASE_HI    0x00000003U
+#define AMD_TARGET_PREF_LIMIT_HI   0x00000004U
+
+STATIC
+EFI_STATUS
+Write32(EFI_PCI_IO_PROTOCOL *PciIo, UINTN Offset, UINT32 Value)
+{
+  EFI_STATUS Status;
+  if (PciIo == NULL) return EFI_INVALID_PARAMETER;
+  Bar1LogPciWrite((UINT32)Offset, Value, 32, TRUE, EFI_SUCCESS);
+  Status = PciIo->Pci.Write(PciIo, EfiPciIoWidthUint32, Offset, 1, &Value);
+  Bar1LogPciWrite((UINT32)Offset, Value, 32, FALSE, Status);
+  return Status;
+}
+
+STATIC
+EFI_STATUS
+CheckTargetMemoryMap(VOID)
+{
+  EFI_STATUS Status;
+  EFI_MEMORY_DESCRIPTOR *Map;
+  EFI_MEMORY_DESCRIPTOR *Desc;
+  UINTN MapSize;
+  UINTN MapKey;
+  UINTN DescSize;
+  UINT32 DescVersion;
+  UINTN Offset;
+  UINT64 DescStart;
+  UINT64 DescLength;
+  UINT64 DescEnd;
+  UINT64 Bar0End;
+  UINT64 Bar2End;
+
+  Map = NULL;
+  MapSize = 0;
+  DescSize = 0;
+  Status = gBS->GetMemoryMap(&MapSize, Map, &MapKey, &DescSize, &DescVersion);
+  if (Status != EFI_BUFFER_TOO_SMALL || DescSize < sizeof(EFI_MEMORY_DESCRIPTOR)) {
+    Bar1LogPrint(L"GetMemoryMap sizing failed: %r descSize=%u\n", Status, DescSize);
+    return EFI_UNSUPPORTED;
+  }
+  MapSize += DescSize * 4;
+  Status = gBS->AllocatePool(EfiLoaderData, MapSize, (VOID **)&Map);
+  if (EFI_ERROR(Status) || Map == NULL) return EFI_OUT_OF_RESOURCES;
+
+  Status = gBS->GetMemoryMap(&MapSize, Map, &MapKey, &DescSize, &DescVersion);
+  if (EFI_ERROR(Status)) {
+    Bar1LogPrint(L"GetMemoryMap failed: %r\n", Status);
+    gBS->FreePool(Map);
+    return Status;
+  }
+
+  Bar0End = AMD_TARGET_BAR0_BASE + AMD_TARGET_BAR0_SIZE - 1;
+  Bar2End = AMD_TARGET_BAR2_BASE + AMD_TARGET_BAR2_SIZE - 1;
+  Bar1LogPrint(L"UEFI memory-map guard: BAR0 0x%016Lx-0x%016Lx BAR2 0x%016Lx-0x%016Lx\n",
+        AMD_TARGET_BAR0_BASE, Bar0End, AMD_TARGET_BAR2_BASE, Bar2End);
+
+  for (Offset = 0; Offset + DescSize <= MapSize; Offset += DescSize) {
+    Desc = (EFI_MEMORY_DESCRIPTOR *)((UINT8 *)Map + Offset);
+    if (Desc->NumberOfPages == 0 ||
+        Desc->PhysicalStart > MAX_UINT64 - (Desc->NumberOfPages * EFI_PAGE_SIZE - 1)) {
+      continue;
+    }
+    DescStart = Desc->PhysicalStart;
+    DescLength = (UINT64)Desc->NumberOfPages * EFI_PAGE_SIZE;
+    DescEnd = DescStart + DescLength - 1;
+    if ((DescStart <= Bar0End && DescEnd >= AMD_TARGET_BAR0_BASE) ||
+        (DescStart <= Bar2End && DescEnd >= AMD_TARGET_BAR2_BASE)) {
+      Bar1LogPrint(L"ABORT: UEFI memory descriptor type=%u overlaps target MMIO: 0x%016Lx-0x%016Lx\n",
+            Desc->Type, DescStart, DescEnd);
+      gBS->FreePool(Map);
+      return EFI_ACCESS_DENIED;
+    }
+  }
+
+  gBS->FreePool(Map);
+  Bar1LogPrint(L"UEFI memory-map guard PASS: no descriptor overlaps either target BAR.\n");
+  return EFI_SUCCESS;
+}
+
+STATIC
+EFI_STATUS
+RunAmdRx570Transaction(IN EFI_HANDLE ImageHandle)
+
 STATIC
 EFI_STATUS
 RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
@@ -834,20 +924,207 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
         Bar2Base);
   Bar1LogPrint(L"BAR2 prefetchable: %s\n", Bar2Prefetchable ? L"YES" : L"NO");
 
-  if (BridgeIndex != MAX_UINTN && CurrentSize == REBAR_4G_SIZE_INDEX &&
-      BarSize == 0x100000000ULL &&
-      (BarBase & (BarSize - 1)) == 0 &&
-      BridgeCoversRange(Records[BridgeIndex].PciIo, BarBase, BarSize) &&
-      (!Bar2Prefetchable ||
-       BridgeCoversRange(Records[BridgeIndex].PciIo, Bar2Base, 0x200000ULL))) {
-    Bar1LogPrint(L"Current BAR0 and BAR2 ranges are covered by the closest bridge window.\n");
-    Bar1LogPrint(L"Preflight PASS: existing PCI allocation is consistent.\n");
+  //
+  // Narrow, machine-specific transaction. The target BDFs and IDs are
+  // deliberately fixed to the verified T7500 topology; no other bridge or
+  // PCI function is modified.
+  //
+  {
+    EFI_PCI_IO_PROTOCOL *Gpu;
+    EFI_PCI_IO_PROTOCOL *Bridge;
+    UINT32 GpuCmdStatus, BridgeCmdStatus;
+    UINT32 OldPref, OldPrefBaseHi, OldPrefLimitHi;
+    UINT32 OldBar0Low, OldBar0High, OldBar2Low, OldBar2High;
+    UINT32 OldRebarCtrl, NewRebarCtrl, Verify;
+    UINT32 BridgeId;
+    BOOLEAN WritesStarted;
+    EFI_STATUS TxStatus;
+    EFI_STATUS RollbackStatus;
+
+    Gpu = Records[GpuIndex].PciIo;
+    Bridge = (BridgeIndex == MAX_UINTN) ? NULL : Records[BridgeIndex].PciIo;
+    WritesStarted = FALSE;
+    TxStatus = EFI_UNSUPPORTED;
+
+    if (Bridge == NULL ||
+        Records[GpuIndex].Segment != 0 || Records[GpuIndex].Bus != 4 ||
+        Records[GpuIndex].Device != 0 || Records[GpuIndex].Function != 0 ||
+        Records[BridgeIndex].Segment != 0 || Records[BridgeIndex].Bus != 0 ||
+        Records[BridgeIndex].Device != 7 || Records[BridgeIndex].Function != 0 ||
+        (UINT16)Records[BridgeIndex].VendorDevice != 0x8086 ||
+        (UINT16)(Records[BridgeIndex].VendorDevice >> 16) != 0x340E ||
+        (UINT16)Records[GpuIndex].VendorDevice != AMD_VENDOR_ID ||
+        (UINT16)(Records[GpuIndex].VendorDevice >> 16) != AMD_POLARIS_DEVICE_ID) {
+      Bar1LogPrint(L"ABORT: PCI topology/IDs do not exactly match T7500 00:07.0 -> RX 570 04:00.0.\n");
+      Status = EFI_UNSUPPORTED;
+      goto Exit;
+    }
+
+    if (!Bar2Prefetchable || (BarLow & PCI_BAR_MEM_PREFETCH) == 0 ||
+        (Bar2Low & PCI_BAR_MEM_TYPE_MASK) != PCI_BAR_MEM_TYPE_64) {
+      Bar1LogPrint(L"ABORT: BAR0/BAR2 are not the expected 64-bit prefetchable layout.\n");
+      Status = EFI_UNSUPPORTED;
+      goto Exit;
+    }
+    if (EFI_ERROR(Read32(Bridge, PCI_CFG_VENDOR_DEVICE, &BridgeId)) ||
+        EFI_ERROR(Read32(Gpu, PCI_CFG_STATUS_COMMAND, &GpuCmdStatus)) ||
+        EFI_ERROR(Read32(Bridge, PCI_CFG_STATUS_COMMAND, &BridgeCmdStatus)) ||
+        EFI_ERROR(Read32(Bridge, PCI_CFG_PREF_WINDOW, &OldPref)) ||
+        EFI_ERROR(Read32(Bridge, PCI_CFG_PREF_BASE_UPPER, &OldPrefBaseHi)) ||
+        EFI_ERROR(Read32(Bridge, PCI_CFG_PREF_LIMIT_UPPER, &OldPrefLimitHi)) ||
+        EFI_ERROR(Read32(Gpu, PCI_CFG_BAR0, &OldBar0Low)) ||
+        EFI_ERROR(Read32(Gpu, PCI_CFG_BAR0 + 4, &OldBar0High)) ||
+        EFI_ERROR(Read32(Gpu, 0x18, &OldBar2Low)) ||
+        EFI_ERROR(Read32(Gpu, 0x1C, &OldBar2High)) ||
+        EFI_ERROR(Read32(Gpu, RebarOffset + 4, &OldRebarCtrl))) {
+      Bar1LogPrint(L"ABORT: could not snapshot all transaction registers.\n");
+      Status = EFI_DEVICE_ERROR;
+      goto Exit;
+    }
+    if ((UINT16)BridgeId != 0x340E || (UINT16)(BridgeId >> 16) != 0x8086 ||
+        (GpuCmdStatus & 0x0002) == 0 || (BridgeCmdStatus & 0x0002) == 0) {
+      Bar1LogPrint(L"ABORT: bridge identity or memory-decode state changed since preflight.\n");
+      Status = EFI_UNSUPPORTED;
+      goto Exit;
+    }
+    if (((OldRebarCtrl >> REBAR_SIZE_SHIFT) & REBAR_SIZE_MASK) != CurrentSize ||
+        ((OldRebarCtrl & REBAR_BAR_INDEX_MASK) != 0)) {
+      Bar1LogPrint(L"ABORT: ReBAR control changed since capability discovery.\n");
+      Status = EFI_COMPROMISED_DATA;
+      goto Exit;
+    }
+    if ((OldPref & 0x00010001U) != 0x00010001U &&
+        (OldPref & 0x00010001U) != 0x00000000U) {
+      Bar1LogPrint(L"ABORT: unexpected prefetch-window address type.\n");
+      Status = EFI_UNSUPPORTED;
+      goto Exit;
+    }
+
+    Status = CheckTargetMemoryMap();
+    if (EFI_ERROR(Status)) {
+      Bar1LogPrint(L"ABORT: target MMIO intersects a UEFI memory-map descriptor.\n");
+      goto Exit;
+    }
+
+    Bar1LogPrint(L"TRANSACTION SNAPSHOT: GPU command=%04x bridge command=%04x ReBAR ctrl=%08x\n",
+          (UINT16)GpuCmdStatus, (UINT16)BridgeCmdStatus, OldRebarCtrl);
+    Bar1LogPrint(L"TRANSACTION SNAPSHOT: bridge pref=%08x upperBase=%08x upperLimit=%08x\n",
+          OldPref, OldPrefBaseHi, OldPrefLimitHi);
+    Bar1LogPrint(L"TARGET: BAR0=0x%016Lx/4GiB BAR2=0x%016Lx/2MiB pref-window-low=%08x upper=%u:%u\n",
+          AMD_TARGET_BAR0_BASE, AMD_TARGET_BAR2_BASE, AMD_TARGET_PREF_LOW,
+          AMD_TARGET_PREF_BASE_HI, AMD_TARGET_PREF_LIMIT_HI);
+
+    // Disable only the RX 570's memory decoding. Preserve I/O decode and
+    // every other command bit. The upstream bridge remains enabled.
+    WritesStarted = TRUE;
+    TxStatus = Write32(Gpu, PCI_CFG_STATUS_COMMAND,
+                       (GpuCmdStatus & 0xFFFF0000U) |
+                       ((GpuCmdStatus & 0xFFFFU) & ~0x0002U));
+    if (EFI_ERROR(TxStatus)) goto Rollback;
+    TxStatus = Read32(Gpu, PCI_CFG_STATUS_COMMAND, &Verify);
+    if (EFI_ERROR(TxStatus) || (Verify & 0x0002U) != 0) {
+      TxStatus = EFI_DEVICE_ERROR;
+      goto Rollback;
+    }
+
+    // Select 4 GiB for BAR0 while endpoint memory decoding is disabled.
+    NewRebarCtrl = (OldRebarCtrl & ~(REBAR_SIZE_MASK << REBAR_SIZE_SHIFT)) |
+                   (REBAR_4G_SIZE_INDEX << REBAR_SIZE_SHIFT);
+    TxStatus = Write32(Gpu, RebarOffset + 4, NewRebarCtrl);
+    if (EFI_ERROR(TxStatus)) goto Rollback;
+
+    // Assign the two verified 64-bit prefetchable BARs.
+    TxStatus = Write32(Gpu, PCI_CFG_BAR0 + 4, (UINT32)(AMD_TARGET_BAR0_BASE >> 32));
+    if (EFI_ERROR(TxStatus)) goto Rollback;
+    TxStatus = Write32(Gpu, PCI_CFG_BAR0, (OldBar0Low & 0xFU) |
+                       (UINT32)(AMD_TARGET_BAR0_BASE & 0xFFFFFFF0ULL));
+    if (EFI_ERROR(TxStatus)) goto Rollback;
+    TxStatus = Write32(Gpu, 0x1C, (UINT32)(AMD_TARGET_BAR2_BASE >> 32));
+    if (EFI_ERROR(TxStatus)) goto Rollback;
+    TxStatus = Write32(Gpu, 0x18, (OldBar2Low & 0xFU) |
+                       (UINT32)(AMD_TARGET_BAR2_BASE & 0xFFFFFFF0ULL));
+    if (EFI_ERROR(TxStatus)) goto Rollback;
+
+    // Program only 00:07.0's 64-bit prefetchable window. The base/limit
+    // upper dwords must be installed before enabling the new low fields.
+    TxStatus = Write32(Bridge, PCI_CFG_PREF_WINDOW, 0x0000FFF1U);
+    if (EFI_ERROR(TxStatus)) goto Rollback;
+    TxStatus = Write32(Bridge, PCI_CFG_PREF_BASE_UPPER, AMD_TARGET_PREF_BASE_HI);
+    if (EFI_ERROR(TxStatus)) goto Rollback;
+    TxStatus = Write32(Bridge, PCI_CFG_PREF_LIMIT_UPPER, AMD_TARGET_PREF_LIMIT_HI);
+    if (EFI_ERROR(TxStatus)) goto Rollback;
+    TxStatus = Write32(Bridge, PCI_CFG_PREF_WINDOW, AMD_TARGET_PREF_LOW);
+    if (EFI_ERROR(TxStatus)) goto Rollback;
+
+    // Verify every programmed field before restoring endpoint decode.
+    if (EFI_ERROR(Read32(Gpu, RebarOffset + 4, &Verify)) ||
+        ((Verify >> REBAR_SIZE_SHIFT) & REBAR_SIZE_MASK) != REBAR_4G_SIZE_INDEX) {
+      TxStatus = EFI_DEVICE_ERROR; goto Rollback;
+    }
+    if (EFI_ERROR(Read32(Gpu, PCI_CFG_BAR0, &Verify)) ||
+        (Verify & 0xFFFFFFF0U) != (UINT32)(AMD_TARGET_BAR0_BASE & 0xFFFFFFF0ULL)) {
+      TxStatus = EFI_DEVICE_ERROR; goto Rollback;
+    }
+    if (EFI_ERROR(Read32(Gpu, PCI_CFG_BAR0 + 4, &Verify)) ||
+        Verify != (UINT32)(AMD_TARGET_BAR0_BASE >> 32)) {
+      TxStatus = EFI_DEVICE_ERROR; goto Rollback;
+    }
+    if (EFI_ERROR(Read32(Gpu, 0x18, &Verify)) ||
+        (Verify & 0xFFFFFFF0U) != (UINT32)(AMD_TARGET_BAR2_BASE & 0xFFFFFFF0ULL)) {
+      TxStatus = EFI_DEVICE_ERROR; goto Rollback;
+    }
+    if (EFI_ERROR(Read32(Gpu, 0x1C, &Verify)) ||
+        Verify != (UINT32)(AMD_TARGET_BAR2_BASE >> 32)) {
+      TxStatus = EFI_DEVICE_ERROR; goto Rollback;
+    }
+    if (EFI_ERROR(Read32(Bridge, PCI_CFG_PREF_WINDOW, &Verify)) ||
+        Verify != AMD_TARGET_PREF_LOW) {
+      TxStatus = EFI_DEVICE_ERROR; goto Rollback;
+    }
+    if (EFI_ERROR(Read32(Bridge, PCI_CFG_PREF_BASE_UPPER, &Verify)) ||
+        Verify != AMD_TARGET_PREF_BASE_HI) {
+      TxStatus = EFI_DEVICE_ERROR; goto Rollback;
+    }
+    if (EFI_ERROR(Read32(Bridge, PCI_CFG_PREF_LIMIT_UPPER, &Verify)) ||
+        Verify != AMD_TARGET_PREF_LIMIT_HI) {
+      TxStatus = EFI_DEVICE_ERROR; goto Rollback;
+    }
+
+    // Restore the original GPU command register exactly, including status
+    // bits via the standard config-write semantics used by this platform.
+    TxStatus = Write32(Gpu, PCI_CFG_STATUS_COMMAND, GpuCmdStatus);
+    if (EFI_ERROR(TxStatus)) goto Rollback;
+    if (EFI_ERROR(Read32(Gpu, PCI_CFG_STATUS_COMMAND, &Verify)) ||
+        (Verify & 0xFFFFU) != (GpuCmdStatus & 0xFFFFU)) {
+      TxStatus = EFI_DEVICE_ERROR; goto Rollback;
+    }
+
+    Bar1LogPrint(L"TRANSACTION PASS: RX 570 BAR0=4GiB at 0x%016Lx, BAR2 at 0x%016Lx; only 00:07.0 window changed.\n",
+          AMD_TARGET_BAR0_BASE, AMD_TARGET_BAR2_BASE);
+    Bar1LogPrint(L"WARNING: Clover/Windows ACPI resource descriptions have not been rewritten; validate Windows enumeration before normal use.\n");
     Status = EFI_SUCCESS;
-  } else {
-    Bar1LogPrint(L"Preflight incomplete: BAR0/BAR2 allocation is not covered by the bridge window.\n");
-    Bar1LogPrint(L"No PCI configuration writes were made.\n");
-    Bar1LogPrint(L"Resize is intentionally withheld until Clover host-bridge resource allocation and Windows ACPI handoff are validated.\n");
-    Status = EFI_UNSUPPORTED;
+    goto Exit;
+
+Rollback:
+    Bar1LogPrint(L"TRANSACTION FAILURE: %r; attempting register rollback.\n", TxStatus);
+    RollbackStatus = EFI_SUCCESS;
+    // Keep GPU memory decoding disabled during restoration.
+    if (EFI_ERROR(Write32(Gpu, PCI_CFG_STATUS_COMMAND,
+          (GpuCmdStatus & 0xFFFF0000U) |
+          ((GpuCmdStatus & 0xFFFFU) & ~0x0002U)))) RollbackStatus = EFI_DEVICE_ERROR;
+    // Restore old size before restoring the old, smaller BAR0 address.
+    if (EFI_ERROR(Write32(Gpu, RebarOffset + 4, OldRebarCtrl))) RollbackStatus = EFI_DEVICE_ERROR;
+    if (EFI_ERROR(Write32(Gpu, PCI_CFG_BAR0 + 4, OldBar0High))) RollbackStatus = EFI_DEVICE_ERROR;
+    if (EFI_ERROR(Write32(Gpu, PCI_CFG_BAR0, OldBar0Low))) RollbackStatus = EFI_DEVICE_ERROR;
+    if (EFI_ERROR(Write32(Gpu, 0x1C, OldBar2High))) RollbackStatus = EFI_DEVICE_ERROR;
+    if (EFI_ERROR(Write32(Gpu, 0x18, OldBar2Low))) RollbackStatus = EFI_DEVICE_ERROR;
+    if (EFI_ERROR(Write32(Bridge, PCI_CFG_PREF_WINDOW, 0x0000FFF1U))) RollbackStatus = EFI_DEVICE_ERROR;
+    if (EFI_ERROR(Write32(Bridge, PCI_CFG_PREF_BASE_UPPER, OldPrefBaseHi))) RollbackStatus = EFI_DEVICE_ERROR;
+    if (EFI_ERROR(Write32(Bridge, PCI_CFG_PREF_LIMIT_UPPER, OldPrefLimitHi))) RollbackStatus = EFI_DEVICE_ERROR;
+    if (EFI_ERROR(Write32(Bridge, PCI_CFG_PREF_WINDOW, OldPref))) RollbackStatus = EFI_DEVICE_ERROR;
+    if (EFI_ERROR(Write32(Gpu, PCI_CFG_STATUS_COMMAND, GpuCmdStatus))) RollbackStatus = EFI_DEVICE_ERROR;
+    Bar1LogPrint(L"ROLLBACK %s\n", EFI_ERROR(RollbackStatus) ? L"FAILED - do not continue boot" : L"completed");
+    Status = EFI_ERROR(RollbackStatus) ? EFI_ABORTED : TxStatus;
   }
 
 Exit:
