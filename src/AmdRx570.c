@@ -947,6 +947,7 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
     UINT32 OldBar0Low, OldBar0High, OldBar2Low, OldBar2High;
     UINT32 OldRebarCtrl, NewRebarCtrl, Verify;
     UINT32 BridgeId;
+    UINT32 BridgeBuses;
     EFI_STATUS TxStatus;
     EFI_STATUS RollbackStatus;
 
@@ -990,6 +991,7 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
       goto Exit;
     }
     if ((UINT16)BridgeId != 0x340E || (UINT16)(BridgeId >> 16) != 0x8086 ||
+        (BridgeBuses & 0x00FFFFFFU) != 0x00040400U ||
         (GpuCmdStatus & 0x0002) == 0 || (BridgeCmdStatus & 0x0002) == 0) {
       Bar1LogPrint(L"ABORT: bridge identity or memory-decode state changed since preflight.\n");
       Status = EFI_UNSUPPORTED;
@@ -1005,7 +1007,7 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
         Bar2Base != 0x00000000F0000000ULL || BarSize != 0x10000000ULL ||
         (OldPref & 0x00010001U) != 0x00010001U &&
         (OldPref & 0x00010001U) != 0x00000000U) {
-      Bar1LogPrint(L"ABORT: unexpected prefetch-window address type.\n");
+      Bar1LogPrint(L"ABORT: original BAR allocation or bridge window type does not match the captured baseline.\n");
       Status = EFI_UNSUPPORTED;
       goto Exit;
     }
