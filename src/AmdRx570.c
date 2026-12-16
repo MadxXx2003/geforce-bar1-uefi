@@ -74,9 +74,6 @@ Read32(EFI_PCI_IO_PROTOCOL *PciIo, UINTN Offset, UINT32 *Value)
 #define PCI_CFG_CAP_PTR         0x34
 #define PCI_CFG_MEM_WINDOW      0x20
 #define PCI_CFG_IO_WINDOW       0x1C
-#define PCI_CFG_PREF_WINDOW     0x24
-#define PCI_CFG_PREF_BASE_UPPER 0x28
-#define PCI_CFG_PREF_LIMIT_UPPER 0x2C
 #define DIAG_RESOURCE_MAX       256
 
 STATIC
@@ -97,6 +94,7 @@ DumpResourceBytes(IN CONST CHAR16 *Label, IN VOID *Resources)
   P = (UINT8 *)Resources;
   Offset = 0;
   while (Offset < DIAG_RESOURCE_MAX) {
+    if (Offset + 3 > DIAG_RESOURCE_MAX) break;
     Tag = P[Offset];
     if ((Tag & 0x80) != 0) {
       Length = (UINTN)P[Offset + 1] | ((UINTN)P[Offset + 2] << 8);
@@ -308,7 +306,7 @@ ScanAmlForCrs(IN CONST CHAR16 *Label, IN UINT8 *Table, IN UINTN Length)
   for (I = sizeof(EFI_ACPI_DESCRIPTION_HEADER); I + 4 < Length; I++) {
     // AML NameOp followed by the literal "_CRS". This is a locator only:
     // it does not evaluate a Method(_CRS) or decode a Buffer resource template.
-    if (Table[I] == 0x08 && Table[I + 1] == '_' &&
+    if ((Table[I] == 0x08 || Table[I] == 0x14) && Table[I + 1] == '_' &&
         Table[I + 2] == 'C' && Table[I + 3] == 'R' && Table[I + 4] == 'S') {
       Print(L"  %s AML _CRS NameOp candidate at table+0x%Lx:", Label, (UINT64)I);
       for (J = 0; J < 32 && I + J < Length; J++) Print(L" %02x", Table[I + J]);
@@ -333,8 +331,21 @@ DumpAcpiTables(IN EFI_SYSTEM_TABLE *SystemTable)
   UINT32 Signature;
   UINT32 Length;
   UINT8 *Bytes;
+  EFI_STATUS Status;
+  EFI_ACPI_2_0_FIXED_ACPI_DESCRIPTION_TABLE *Fadt;
+  UINT64 DsdtAddress;
 
   Print(L"\n--- ACPI CONFIGURATION TABLE / AML _CRS LOCATORS ---\n");
+  {
+    EFI_HANDLE *AcpiHandles;
+    UINTN AcpiCount;
+    AcpiHandles = NULL;
+    AcpiCount = 0;
+    Status = gBS->LocateHandleBuffer(ByProtocol, &gEfiAcpiTableProtocolGuid,
+                                     NULL, &AcpiCount, &AcpiHandles);
+    Print(L"EFI_ACPI_TABLE_PROTOCOL handles: %r count=%u\\n", Status, AcpiCount);
+    if (!EFI_ERROR(Status) && AcpiHandles != NULL) FreePool(AcpiHandles);
+  }
   Rsdp = NULL;
   for (I = 0; I < SystemTable->NumberOfTableEntries; I++) {
     if (CompareGuid(&SystemTable->ConfigurationTable[I].VendorGuid,
@@ -379,9 +390,23 @@ DumpAcpiTables(IN EFI_SYSTEM_TABLE *SystemTable)
           (CHAR16)((Signature >> 24) & 0xFF), Length, Table->Revision);
     if (Length < sizeof(EFI_ACPI_DESCRIPTION_HEADER) || Length > 0x100000) continue;
     Bytes = (UINT8 *)Table;
-    if (Signature == SIGNATURE_32('D','S','D','T') ||
-        Signature == SIGNATURE_32('S','S','D','T')) {
-      ScanAmlForCrs(L"DSDT/SSDT", Bytes, Length);
+    if (Signature == SIGNATURE_32('F','A','C','P') &&
+        Length >= OFFSET_OF(EFI_ACPI_2_0_FIXED_ACPI_DESCRIPTION_TABLE, XDsdt) + sizeof(UINT64)) {
+      Fadt = (EFI_ACPI_2_0_FIXED_ACPI_DESCRIPTION_TABLE *)Table;
+      DsdtAddress = (Fadt->XDsdt != 0) ? Fadt->XDsdt : Fadt->Dsdt;
+      Print(L"  FADT DSDT pointer=0x%016Lx\\n", DsdtAddress);
+      if (DsdtAddress != 0) {
+        EFI_ACPI_DESCRIPTION_HEADER *Dsdt;
+        Dsdt = (EFI_ACPI_DESCRIPTION_HEADER *)(UINTN)DsdtAddress;
+        if (Dsdt->Signature == SIGNATURE_32('D','S','D','T') &&
+            Dsdt->Length >= sizeof(EFI_ACPI_DESCRIPTION_HEADER) &&
+            Dsdt->Length <= 0x100000) {
+          ScanAmlForCrs(L"DSDT", (UINT8 *)Dsdt, Dsdt->Length);
+        }
+      }
+    }
+    if (Signature == SIGNATURE_32('S','S','D','T')) {
+      ScanAmlForCrs(L"SSDT", Bytes, Length);
     }
   }
   Print(L"NOTE: AML _CRS candidates are byte locators only; this build does not execute AML methods.\n");
@@ -422,7 +447,7 @@ DumpPciInventoryAndBridgePath(
         Print(L"  BAR%u low/raw=0x%08x", Bar, Value);
         if ((Value & 1) == 0 && (Value & PCI_BAR_MEM_TYPE_MASK) == PCI_BAR_MEM_TYPE_64 && Bar < 5) {
           UINT32 High;
-          if (!EFI_ERROR(Read32(Records[I].PciIo, PCI_CFG_BAR_FIRST + (Bar + 1) * 4, &High)) {
+          if (!EFI_ERROR(Read32(Records[I].PciIo, PCI_CFG_BAR_FIRST + (Bar + 1) * 4, &High))) {
             Print(L" high=0x%08x (64-bit pair)", High);
             Bar++;
           }
