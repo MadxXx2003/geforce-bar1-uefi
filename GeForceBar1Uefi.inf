@@ -18,6 +18,7 @@
   src/GopDiagnostics.c
   src/Bar1Log.c
   src/WindowsBoot.c
+  src/AmdRx570.c
 
 [Packages]
   MdePkg/MdePkg.dec
