@@ -343,7 +343,7 @@ DumpAcpiTables(IN EFI_SYSTEM_TABLE *SystemTable)
     AcpiCount = 0;
     Status = gBS->LocateHandleBuffer(ByProtocol, &gEfiAcpiTableProtocolGuid,
                                      NULL, &AcpiCount, &AcpiHandles);
-    Print(L"EFI_ACPI_TABLE_PROTOCOL handles: %r count=%u\\n", Status, AcpiCount);
+    Print(L"EFI_ACPI_TABLE_PROTOCOL handles: %r count=%u\n", Status, AcpiCount);
     if (!EFI_ERROR(Status) && AcpiHandles != NULL) FreePool(AcpiHandles);
   }
   Rsdp = NULL;
@@ -394,7 +394,7 @@ DumpAcpiTables(IN EFI_SYSTEM_TABLE *SystemTable)
         Length >= OFFSET_OF(EFI_ACPI_2_0_FIXED_ACPI_DESCRIPTION_TABLE, XDsdt) + sizeof(UINT64)) {
       Fadt = (EFI_ACPI_2_0_FIXED_ACPI_DESCRIPTION_TABLE *)Table;
       DsdtAddress = (Fadt->XDsdt != 0) ? Fadt->XDsdt : Fadt->Dsdt;
-      Print(L"  FADT DSDT pointer=0x%016Lx\\n", DsdtAddress);
+      Print(L"  FADT DSDT pointer=0x%016Lx\n", DsdtAddress);
       if (DsdtAddress != 0) {
         EFI_ACPI_DESCRIPTION_HEADER *Dsdt;
         Dsdt = (EFI_ACPI_DESCRIPTION_HEADER *)(UINTN)DsdtAddress;
