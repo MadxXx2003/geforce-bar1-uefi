@@ -614,7 +614,10 @@ FindRebarBar0(
 #define AMD_TARGET_BAR0_SIZE       0x0000000100000000ULL
 #define AMD_TARGET_BAR2_BASE       0x0000000400000000ULL
 #define AMD_TARGET_BAR2_SIZE       0x0000000000200000ULL
-#define AMD_TARGET_PREF_LOW        0x00100001U
+// Both 16-bit halves of the 64-bit prefetch window carry the 64-bit type bit.
+// Base=0x0001, limit=0x0011; upper dwords are 3 and 4 respectively.
+// The previous 0x00100001 omitted the limit half's type bit (bit 16).
+#define AMD_TARGET_PREF_LOW        0x00110001U
 #define AMD_TARGET_PREF_BASE_HI    0x00000003U
 #define AMD_TARGET_PREF_LIMIT_HI   0x00000004U
 
@@ -1086,8 +1089,11 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
     if (EFI_ERROR(TxStatus)) goto Rollback;
 
     Bar1LogPrint(L"VERIFY PHASE: checking 00:07.0 prefetch window.\n");
+    // The low dword contains two 16-bit registers. Bit 0 of BOTH
+    // halves advertises a 64-bit prefetch window; bits 3:1 and 19:17
+    // are reserved and are not part of the address comparison.
     TxStatus = VerifyConfig32(L"bridge prefetch low", Bridge, PCI_CFG_PREF_WINDOW,
-                              0xFFFFFFFFU, AMD_TARGET_PREF_LOW);
+                              0xFFF1FFF1U, AMD_TARGET_PREF_LOW);
     if (EFI_ERROR(TxStatus)) goto Rollback;
     TxStatus = VerifyConfig32(L"bridge prefetch upper base", Bridge,
                               PCI_CFG_PREF_BASE_UPPER, 0xFFFFFFFFU,
