@@ -65,7 +65,7 @@ LaunchCloverAgain(IN EFI_HANDLE ParentImageHandle)
   Bar1LogStatus(L"Clover relaunch: StartImage returned", Status);
 
   if (ExitData != NULL && ExitDataSize >= sizeof(CHAR16)) {
-    ExitData[(ExitDataSize / sizeof(CHAR16)) - 1] = L'\\0';
+    ExitData[(ExitDataSize / sizeof(CHAR16)) - 1] = L'\0';
     Bar1LogPrint(L"Clover relaunch exit data: %s\n", ExitData);
     FreePool(ExitData);
   } else if (ExitData != NULL) {
@@ -118,7 +118,7 @@ UefiMain(
     // becomes observable after the PCI BAR/window remap.
     CloverStatus = LaunchCloverAgain(ImageHandle);
     if (EFI_ERROR(CloverStatus)) {
-      Bar1LogPrint(L"Clover relaunch returned an error: %r\\n", CloverStatus);
+      Bar1LogPrint(L"Clover relaunch returned an error: %r\n", CloverStatus);
     }
   }
 
