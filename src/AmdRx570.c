@@ -13,6 +13,12 @@
 **/
 #include <Uefi.h>
 #include <Protocol/PciIo.h>
+#include <Protocol/PciRootBridgeIo.h>
+#include <Protocol/PciHostBridgeResourceAllocation.h>
+#include <Protocol/AcpiTable.h>
+#include <Protocol/GraphicsOutput.h>
+#include <Guid/Acpi.h>
+#include <IndustryStandard/Acpi20.h>
 #include <Library/UefiBootServicesTableLib.h>
 #include <Library/UefiLib.h>
 #include <Library/MemoryAllocationLib.h>
@@ -59,6 +65,390 @@ Read32(EFI_PCI_IO_PROTOCOL *PciIo, UINTN Offset, UINT32 *Value)
 {
   if (PciIo == NULL || Value == NULL) return EFI_INVALID_PARAMETER;
   return PciIo->Pci.Read(PciIo, EfiPciIoWidthUint32, Offset, 1, Value);
+}
+
+
+#define PCI_CFG_STATUS_COMMAND  0x04
+#define PCI_CFG_BAR_FIRST       0x10
+#define PCI_CFG_BAR_LAST        0x24
+#define PCI_CFG_CAP_PTR         0x34
+#define PCI_CFG_MEM_WINDOW      0x20
+#define PCI_CFG_IO_WINDOW       0x1C
+#define PCI_CFG_PREF_WINDOW     0x24
+#define PCI_CFG_PREF_BASE_UPPER 0x28
+#define PCI_CFG_PREF_LIMIT_UPPER 0x2C
+#define DIAG_RESOURCE_MAX       256
+
+STATIC
+VOID
+DumpResourceBytes(IN CONST CHAR16 *Label, IN VOID *Resources)
+{
+  UINT8 *P;
+  UINTN Offset;
+  UINTN Length;
+  UINTN I;
+  UINT8 Tag;
+
+  Print(L"%s: ", Label);
+  if (Resources == NULL) {
+    Print(L"<NULL>\n");
+    return;
+  }
+  P = (UINT8 *)Resources;
+  Offset = 0;
+  while (Offset < DIAG_RESOURCE_MAX) {
+    Tag = P[Offset];
+    if ((Tag & 0x80) != 0) {
+      Length = (UINTN)P[Offset + 1] | ((UINTN)P[Offset + 2] << 8);
+      if (Offset + 3 + Length > DIAG_RESOURCE_MAX) {
+        Print(L"\n  descriptor exceeds diagnostic bound\n");
+        return;
+      }
+      Print(L"\n  [%03x] L:%02x len=%u :", Offset, Tag, Length);
+      for (I = 0; I < Length + 3; I++) Print(L" %02x", P[Offset + I]);
+      Offset += Length + 3;
+    } else {
+      Length = Tag & 0x07;
+      Print(L"\n  [%03x] S:%02x len=%u :", Offset, Tag, Length);
+      for (I = 0; I < Length + 1; I++) Print(L" %02x", P[Offset + I]);
+      Offset += Length + 1;
+      if ((Tag & 0x78) == 0x78) {
+        Print(L"\n");
+        return;
+      }
+    }
+  }
+  Print(L"\n  no EndTag within %u bytes; output truncated\n", DIAG_RESOURCE_MAX);
+}
+
+STATIC
+VOID
+DumpRootBridgeProtocols(IN EFI_HANDLE ImageHandle)
+{
+  EFI_STATUS Status;
+  EFI_HANDLE *Handles;
+  UINTN Count;
+  UINTN I;
+  EFI_PCI_ROOT_BRIDGE_IO_PROTOCOL *RootIo;
+  UINT64 Supports;
+  UINT64 Attributes;
+  VOID *Resources;
+
+  Handles = NULL;
+  Count = 0;
+  Print(L"\n--- PCI ROOT BRIDGE I/O PROTOCOLS ---\n");
+  Status = gBS->LocateHandleBuffer(ByProtocol, &gEfiPciRootBridgeIoProtocolGuid,
+                                  NULL, &Count, &Handles);
+  Print(L"LocateHandleBuffer(RootBridgeIo): %r count=%u\n", Status, Count);
+  if (EFI_ERROR(Status)) return;
+  for (I = 0; I < Count; I++) {
+    RootIo = NULL;
+    Status = gBS->OpenProtocol(Handles[I], &gEfiPciRootBridgeIoProtocolGuid,
+                               (VOID **)&RootIo, ImageHandle, NULL,
+                               EFI_OPEN_PROTOCOL_GET_PROTOCOL);
+    Print(L"RootBridge handle[%u]=%p open=%r", I, Handles[I], Status);
+    if (EFI_ERROR(Status) || RootIo == NULL) {
+      Print(L"\n");
+      continue;
+    }
+    Print(L" segment=%u parent=%p\n", RootIo->SegmentNumber, RootIo->ParentHandle);
+    Supports = 0;
+    Attributes = 0;
+    Status = RootIo->GetAttributes(RootIo, &Supports, &Attributes);
+    Print(L"  GetAttributes=%r supported=0x%016Lx active=0x%016Lx\n",
+          Status, Supports, Attributes);
+    Resources = NULL;
+    Status = RootIo->Configuration(RootIo, &Resources);
+    Print(L"  Configuration(current root resources)=%r\n", Status);
+    if (!EFI_ERROR(Status)) DumpResourceBytes(L"  current descriptors", Resources);
+    gBS->CloseProtocol(Handles[I], &gEfiPciRootBridgeIoProtocolGuid,
+                       ImageHandle, NULL);
+  }
+  FreePool(Handles);
+}
+
+STATIC
+VOID
+DumpHostBridgeAllocation(IN EFI_HANDLE ImageHandle)
+{
+  EFI_STATUS Status;
+  EFI_HANDLE *Handles;
+  UINTN Count;
+  UINTN I;
+  EFI_PCI_HOST_BRIDGE_RESOURCE_ALLOCATION_PROTOCOL *Host;
+  EFI_HANDLE RootHandle;
+  UINTN RootCount;
+  UINT64 Attributes;
+  VOID *Proposed;
+
+  Handles = NULL;
+  Count = 0;
+  RootCount = 0;
+  Print(L"\n--- PCI HOST BRIDGE RESOURCE ALLOCATION ---\n");
+  Status = gBS->LocateHandleBuffer(ByProtocol,
+                    &gEfiPciHostBridgeResourceAllocationProtocolGuid,
+                    NULL, &Count, &Handles);
+  Print(L"LocateHandleBuffer(HostBridgeResourceAllocation)=%r count=%u\n",
+        Status, Count);
+  if (EFI_ERROR(Status)) return;
+  for (I = 0; I < Count; I++) {
+    Host = NULL;
+    Status = gBS->OpenProtocol(Handles[I],
+                    &gEfiPciHostBridgeResourceAllocationProtocolGuid,
+                    (VOID **)&Host, ImageHandle, NULL,
+                    EFI_OPEN_PROTOCOL_GET_PROTOCOL);
+    Print(L"HostBridge handle[%u]=%p open=%r\n", I, Handles[I], Status);
+    if (EFI_ERROR(Status) || Host == NULL) continue;
+    RootHandle = NULL;
+    while (RootCount < 32) {
+      Status = Host->GetNextRootBridge(Host, &RootHandle);
+      if (EFI_ERROR(Status)) {
+        Print(L"  GetNextRootBridge=%r after %u roots\n", Status, RootCount);
+        break;
+      }
+      RootCount++;
+      Print(L"  Root[%u]=%p\n", RootCount, RootHandle);
+      Attributes = 0;
+      Status = Host->GetAllocAttributes(Host, RootHandle, &Attributes);
+      Print(L"    GetAllocAttributes=%r flags=0x%016Lx MEM64=%s combinePMEM=%s\n",
+            Status, Attributes,
+            ((Attributes & EFI_PCI_HOST_BRIDGE_MEM64_DECODE) != 0) ? L"YES" : L"NO",
+            ((Attributes & EFI_PCI_HOST_BRIDGE_COMBINE_MEM_PMEM) != 0) ? L"YES" : L"NO");
+      Proposed = NULL;
+      Status = Host->GetProposedResources(Host, RootHandle, &Proposed);
+      Print(L"    GetProposedResources(read-only)=%r\n", Status);
+      if (!EFI_ERROR(Status)) DumpResourceBytes(L"    proposed descriptors", Proposed);
+    }
+    gBS->CloseProtocol(Handles[I],
+                    &gEfiPciHostBridgeResourceAllocationProtocolGuid,
+                    ImageHandle, NULL);
+  }
+  FreePool(Handles);
+}
+
+STATIC
+VOID
+DumpGopState(IN EFI_HANDLE ImageHandle)
+{
+  EFI_STATUS Status;
+  EFI_HANDLE *Handles;
+  UINTN Count;
+  UINTN I;
+  EFI_GRAPHICS_OUTPUT_PROTOCOL *Gop;
+  EFI_PCI_IO_PROTOCOL *PciIo;
+  UINTN Seg, Bus, Dev, Func;
+  UINT32 Mode;
+
+  Handles = NULL;
+  Count = 0;
+  Print(L"\n--- GOP / FRAMEBUFFER SNAPSHOT (NO MODE CHANGES) ---\n");
+  Status = gBS->LocateHandleBuffer(ByProtocol, &gEfiGraphicsOutputProtocolGuid,
+                                  NULL, &Count, &Handles);
+  Print(L"LocateHandleBuffer(GOP)=%r count=%u\n", Status, Count);
+  if (EFI_ERROR(Status)) return;
+  for (I = 0; I < Count; I++) {
+    Gop = NULL;
+    Status = gBS->OpenProtocol(Handles[I], &gEfiGraphicsOutputProtocolGuid,
+                               (VOID **)&Gop, ImageHandle, NULL,
+                               EFI_OPEN_PROTOCOL_GET_PROTOCOL);
+    Print(L"GOP[%u] handle=%p open=%r\n", I, Handles[I], Status);
+    if (EFI_ERROR(Status) || Gop == NULL || Gop->Mode == NULL) continue;
+    Print(L"  MaxMode=%u CurrentMode=%u FrameBufferBase=0x%016Lx FrameBufferSize=0x%Lx\n",
+          Gop->Mode->MaxMode, Gop->Mode->Mode,
+          Gop->Mode->FrameBufferBase, (UINT64)Gop->Mode->FrameBufferSize);
+    if (Gop->Mode->Info != NULL) {
+      Print(L"  Active=%ux%u stride=%u pixelFormat=%u version=%u infoSize=%u\n",
+            Gop->Mode->Info->HorizontalResolution,
+            Gop->Mode->Info->VerticalResolution,
+            Gop->Mode->Info->PixelsPerScanLine,
+            Gop->Mode->Info->PixelFormat,
+            Gop->Mode->Info->Version, Gop->Mode->SizeOfInfo);
+    }
+    PciIo = NULL;
+    Status = gBS->OpenProtocol(Handles[I], &gEfiPciIoProtocolGuid,
+                               (VOID **)&PciIo, ImageHandle, NULL,
+                               EFI_OPEN_PROTOCOL_GET_PROTOCOL);
+    if (!EFI_ERROR(Status) && PciIo != NULL) {
+      if (!EFI_ERROR(PciIo->GetLocation(PciIo, &Seg, &Bus, &Dev, &Func)))
+        Print(L"  Same-handle PCI location=%04x:%02x:%02x.%x\n", Seg, Bus, Dev, Func);
+      gBS->CloseProtocol(Handles[I], &gEfiPciIoProtocolGuid, ImageHandle, NULL);
+    } else {
+      Print(L"  Same-handle PCI I/O unavailable (%r); GOP may be child handle\n", Status);
+    }
+    for (Mode = 0; Mode < Gop->Mode->MaxMode && Mode < 64; Mode++) {
+      EFI_GRAPHICS_OUTPUT_MODE_INFORMATION *Info;
+      UINTN InfoSize;
+      Info = NULL;
+      InfoSize = 0;
+      Status = Gop->QueryMode(Gop, Mode, &InfoSize, &Info);
+      if (!EFI_ERROR(Status) && Info != NULL) {
+        Print(L"  Mode[%u]=%ux%u stride=%u format=%u\n", Mode,
+              Info->HorizontalResolution, Info->VerticalResolution,
+              Info->PixelsPerScanLine, Info->PixelFormat);
+        FreePool(Info);
+      } else {
+        Print(L"  Mode[%u] QueryMode=%r\n", Mode, Status);
+      }
+    }
+    gBS->CloseProtocol(Handles[I], &gEfiGraphicsOutputProtocolGuid,
+                       ImageHandle, NULL);
+  }
+  FreePool(Handles);
+}
+
+STATIC
+VOID
+ScanAmlForCrs(IN CONST CHAR16 *Label, IN UINT8 *Table, IN UINTN Length)
+{
+  UINTN I;
+  UINTN J;
+  UINTN Found;
+  Found = 0;
+  if (Table == NULL || Length < sizeof(EFI_ACPI_DESCRIPTION_HEADER)) return;
+  for (I = sizeof(EFI_ACPI_DESCRIPTION_HEADER); I + 4 < Length; I++) {
+    // AML NameOp followed by the literal "_CRS". This is a locator only:
+    // it does not evaluate a Method(_CRS) or decode a Buffer resource template.
+    if (Table[I] == 0x08 && Table[I + 1] == '_' &&
+        Table[I + 2] == 'C' && Table[I + 3] == 'R' && Table[I + 4] == 'S') {
+      Print(L"  %s AML _CRS NameOp candidate at table+0x%Lx:", Label, (UINT64)I);
+      for (J = 0; J < 32 && I + J < Length; J++) Print(L" %02x", Table[I + J]);
+      Print(L"\n");
+      if (++Found >= 16) break;
+    }
+  }
+  if (Found == 0) Print(L"  %s: no literal AML NameOp _CRS found (may be encoded/inherited/method-scoped)\n", Label);
+}
+
+STATIC
+VOID
+DumpAcpiTables(IN EFI_SYSTEM_TABLE *SystemTable)
+{
+  UINTN I;
+  EFI_ACPI_2_0_ROOT_SYSTEM_DESCRIPTION_POINTER *Rsdp;
+  EFI_ACPI_DESCRIPTION_HEADER *Xsdt;
+  EFI_ACPI_DESCRIPTION_HEADER *Table;
+  UINTN EntryCount;
+  UINTN T;
+  UINT64 Address;
+  UINT32 Signature;
+  UINT32 Length;
+  UINT8 *Bytes;
+
+  Print(L"\n--- ACPI CONFIGURATION TABLE / AML _CRS LOCATORS ---\n");
+  Rsdp = NULL;
+  for (I = 0; I < SystemTable->NumberOfTableEntries; I++) {
+    if (CompareGuid(&SystemTable->ConfigurationTable[I].VendorGuid,
+                    &gEfiAcpi20TableGuid)) {
+      Rsdp = (EFI_ACPI_2_0_ROOT_SYSTEM_DESCRIPTION_POINTER *)
+             SystemTable->ConfigurationTable[I].VendorTable;
+      break;
+    }
+  }
+  Print(L"ConfigurationTable entries=%u ACPI2 RSDP=%p\n",
+        SystemTable->NumberOfTableEntries, Rsdp);
+  if (Rsdp == NULL) {
+    Print(L"No ACPI 2.0 RSDP configuration-table entry found.\n");
+    return;
+  }
+  Print(L"RSDP revision=%u length=%u RSDT=0x%08x XSDT=0x%016Lx\n",
+        Rsdp->Revision, Rsdp->Length, Rsdp->RsdtAddress, Rsdp->XsdtAddress);
+  if (Rsdp->XsdtAddress == 0) {
+    Print(L"No XSDT pointer; only RSDT is available. No 64-bit table walk attempted.\n");
+    return;
+  }
+  Xsdt = (EFI_ACPI_DESCRIPTION_HEADER *)(UINTN)Rsdp->XsdtAddress;
+  if (Xsdt->Signature != SIGNATURE_32('X','S','D','T') ||
+      Xsdt->Length < sizeof(EFI_ACPI_DESCRIPTION_HEADER)) {
+    Print(L"XSDT signature/length invalid: sig=0x%08x len=%u\n",
+          Xsdt->Signature, Xsdt->Length);
+    return;
+  }
+  EntryCount = (Xsdt->Length - sizeof(EFI_ACPI_DESCRIPTION_HEADER)) / sizeof(UINT64);
+  if (EntryCount > 128) EntryCount = 128;
+  Print(L"XSDT=%p length=%u tableEntries=%u\n", Xsdt, Xsdt->Length, EntryCount);
+  for (T = 0; T < EntryCount; T++) {
+    Address = ((UINT64 *)(Xsdt + 1))[T];
+    if (Address == 0) continue;
+    Table = (EFI_ACPI_DESCRIPTION_HEADER *)(UINTN)Address;
+    Signature = Table->Signature;
+    Length = Table->Length;
+    Print(L"  ACPI[%u] addr=0x%016Lx sig=%c%c%c%c len=%u rev=%u\n",
+          T, Address, (CHAR16)(Signature & 0xFF),
+          (CHAR16)((Signature >> 8) & 0xFF),
+          (CHAR16)((Signature >> 16) & 0xFF),
+          (CHAR16)((Signature >> 24) & 0xFF), Length, Table->Revision);
+    if (Length < sizeof(EFI_ACPI_DESCRIPTION_HEADER) || Length > 0x100000) continue;
+    Bytes = (UINT8 *)Table;
+    if (Signature == SIGNATURE_32('D','S','D','T') ||
+        Signature == SIGNATURE_32('S','S','D','T')) {
+      ScanAmlForCrs(L"DSDT/SSDT", Bytes, Length);
+    }
+  }
+  Print(L"NOTE: AML _CRS candidates are byte locators only; this build does not execute AML methods.\n");
+  Print(L"RootBridgeIo.Configuration and HostBridge proposed descriptors above are the firmware resource views.\n");
+}
+
+STATIC
+VOID
+DumpPciInventoryAndBridgePath(
+  IN AMD_PCI_RECORD *Records,
+  IN UINTN Count,
+  IN UINTN GpuIndex
+  )
+{
+  UINTN I;
+  UINTN Bar;
+  UINT32 Value;
+  UINT32 CommandStatus;
+  UINT32 BusNumbers;
+  UINT32 MemWindow;
+  UINT32 PrefWindow;
+  UINT32 PrefUpperBase;
+  UINT32 PrefUpperLimit;
+  UINT8 Primary, Secondary, Subordinate;
+
+  Print(L"\n--- PCI INVENTORY / UPSTREAM BRIDGE WINDOWS ---\n");
+  for (I = 0; I < Count; I++) {
+    if (Records[I].PciIo == NULL) continue;
+    if (EFI_ERROR(Read32(Records[I].PciIo, PCI_CFG_STATUS_COMMAND, &CommandStatus))) continue;
+    Print(L"PCI %04x:%02x:%02x.%x id=%04x:%04x classrev=%08x hdr=%02x cmd=%04x status=%04x\n",
+          Records[I].Segment, Records[I].Bus, Records[I].Device, Records[I].Function,
+          (UINT16)Records[I].VendorDevice, (UINT16)(Records[I].VendorDevice >> 16),
+          Records[I].ClassRevision, Records[I].HeaderType,
+          (UINT16)CommandStatus, (UINT16)(CommandStatus >> 16));
+    if (I == GpuIndex) {
+      for (Bar = 0; Bar < 6; Bar++) {
+        if (EFI_ERROR(Read32(Records[I].PciIo, PCI_CFG_BAR_FIRST + Bar * 4, &Value))) break;
+        Print(L"  BAR%u low/raw=0x%08x", Bar, Value);
+        if ((Value & 1) == 0 && (Value & PCI_BAR_MEM_TYPE_MASK) == PCI_BAR_MEM_TYPE_64 && Bar < 5) {
+          UINT32 High;
+          if (!EFI_ERROR(Read32(Records[I].PciIo, PCI_CFG_BAR_FIRST + (Bar + 1) * 4, &High)) {
+            Print(L" high=0x%08x (64-bit pair)", High);
+            Bar++;
+          }
+        }
+        Print(L"\n");
+      }
+    }
+    if (Records[I].HeaderType == PCI_HEADER_TYPE_BRIDGE &&
+        !EFI_ERROR(Read32(Records[I].PciIo, PCI_CFG_BUS_NUMBERS, &BusNumbers))) {
+      Primary = (UINT8)BusNumbers;
+      Secondary = (UINT8)(BusNumbers >> 8);
+      Subordinate = (UINT8)(BusNumbers >> 16);
+      Read32(Records[I].PciIo, PCI_CFG_MEM_WINDOW, &MemWindow);
+      Read32(Records[I].PciIo, PCI_CFG_PREF_WINDOW, &PrefWindow);
+      Read32(Records[I].PciIo, PCI_CFG_PREF_BASE_UPPER, &PrefUpperBase);
+      Read32(Records[I].PciIo, PCI_CFG_PREF_LIMIT_UPPER, &PrefUpperLimit);
+      Print(L"  BRIDGE buses primary=%u secondary=%u subordinate=%u mem=%08x pref=%08x prefUpperBase=%08x prefUpperLimit=%08x\n",
+            Primary, Secondary, Subordinate, MemWindow, PrefWindow,
+            PrefUpperBase, PrefUpperLimit);
+      if (Records[GpuIndex].Bus >= Secondary &&
+          Records[GpuIndex].Bus <= Subordinate &&
+          Records[GpuIndex].Segment == Records[I].Segment) {
+        Print(L"  *** GPU BUS IS INSIDE THIS BRIDGE RANGE ***\n");
+      }
+    }
+  }
 }
 
 STATIC
@@ -265,6 +655,12 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
     Print(L"RX 570 PCI ID 1002:67DF not found in Clover PCI I/O handles.\n");
     goto Exit;
   }
+
+  DumpPciInventoryAndBridgePath(Records, Count, GpuIndex);
+  DumpRootBridgeProtocols(ImageHandle);
+  DumpHostBridgeAllocation(ImageHandle);
+  DumpGopState(ImageHandle);
+  DumpAcpiTables(gST);
 
   Print(L"GPU found: %04x:%02x:%02x.%x ID=%04x:%04x\n",
         Records[GpuIndex].Segment, Records[GpuIndex].Bus,
