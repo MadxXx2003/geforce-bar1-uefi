@@ -107,9 +107,6 @@ jobs:
           mkdir -p edk2/GeForceBar1Uefi/src
           cp GeForceBar1Uefi.inf edk2/GeForceBar1Uefi/
           cp src/GeForceBar1Uefi.c edk2/GeForceBar1Uefi/src/
-          cp src/Bar1Resize.c edk2/GeForceBar1Uefi/src/
-          cp src/GopDiagnostics.c edk2/GeForceBar1Uefi/src/
-          cp src/GopDiagnostics.h edk2/GeForceBar1Uefi/src/
           cp src/Bar1Log.c edk2/GeForceBar1Uefi/src/
           cp src/Bar1Log.h edk2/GeForceBar1Uefi/src/
           cp src/WindowsBoot.c edk2/GeForceBar1Uefi/src/
@@ -152,7 +149,7 @@ jobs:
       - name: Upload EFI scanner
         uses: actions/upload-artifact@v4
         with:
-          name: GeForceBar1Uefi-gcd-mmio-audit-x64
+          name: GeForceBar1Uefi-amd-rx570-clover-x64
           path: dist/
           if-no-files-found: error
 
