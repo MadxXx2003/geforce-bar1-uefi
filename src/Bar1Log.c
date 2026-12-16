@@ -15,6 +15,7 @@ STATIC EFI_FILE_PROTOCOL *mLogFile = NULL;
 STATIC UINT64 mSequence = 0;
 STATIC CHAR16 mDiagnosticLine[1024];
 STATIC UINTN mDiagnosticLength = 0;
+STATIC BOOLEAN mConsoleEnabled = TRUE;
 
 STATIC
 EFI_STATUS
@@ -78,7 +79,7 @@ Bar1LogPrint(IN CONST CHAR16 *Format, ...)
   UnicodeVSPrint(Buffer, sizeof(Buffer), Format, Args);
   VA_END(Args);
 
-  Print(L"%s", Buffer);
+  if (mConsoleEnabled) Print(L"%s", Buffer);
   for (I = 0; Buffer[I] != L'\0'; I++) {
     Ch = Buffer[I];
     if (Ch == L'\r') continue;
@@ -180,6 +181,13 @@ Bar1LogInitialize(IN EFI_HANDLE ImageHandle)
   WriteRecord(L"Logger initialized on application filesystem");
 
   return EFI_SUCCESS;
+}
+
+VOID
+EFIAPI
+Bar1LogDisableConsole(VOID)
+{
+  mConsoleEnabled = FALSE;
 }
 
 VOID
