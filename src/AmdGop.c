@@ -233,7 +233,7 @@ ReinitializeAmdGop(
   }
 
   Bar1LogPrint(
-    L"AMD GOP: setting FrameBufferBase=0x%016Lx before SetMode(%u).\\n",
+    L"AMD GOP: setting FrameBufferBase=0x%016Lx before SetMode(%u).\n",
     ExpectedBase,
     ModeNumber
     );
@@ -259,7 +259,7 @@ ReinitializeAmdGop(
       Bar1LogPrint(
         L"AMD GOP post-SetMode mismatch: mode=%u base=0x%016Lx "
         L"size=0x%Lx expectedMode=%u expectedBase=0x%016Lx "
-        L"expectedSize=0x%Lx\\n",
+        L"expectedSize=0x%Lx\n",
         Gop->Mode->Mode,
         Gop->Mode->FrameBufferBase,
         (UINT64)Gop->Mode->FrameBufferSize,
