@@ -204,10 +204,17 @@ DisconnectAmdGopDriver(
     if (EFI_ERROR(Status)) return Status;
   }
 
-  // If a previous ConnectController attempt failed before creating a child,
-  // the driver is already disconnected; there is nothing left to Stop().
+  // A failed ConnectController may have left the parent driver bound even
+  // when it did not finish creating a GOP child. Always ask UEFI to Stop it;
+  // EFI_NOT_FOUND is benign only when no GOP child exists.
   Status = OpenAmdGop(Agent, &OldHandle, &OldGop);
-  if (Status == EFI_NOT_FOUND && Context->Disconnected) return EFI_SUCCESS;
+  if (Status == EFI_NOT_FOUND && Context->Disconnected) {
+    Status = gBS->DisconnectController(Controller, Context->DriverImageHandle, NULL);
+    if (Status == EFI_NOT_FOUND) return EFI_SUCCESS;
+    if (EFI_ERROR(Status)) return Status;
+    Context->Disconnected = TRUE;
+    return EFI_SUCCESS;
+  }
   if (EFI_ERROR(Status) && Status != EFI_NOT_FOUND) return Status;
   if (!EFI_ERROR(Status)) CloseAmdGop(Agent, OldHandle);
 
