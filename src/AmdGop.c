@@ -1,112 +1,81 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-/** @file AMD RX 570 GOP reinitialization after BAR relocation. */
+/** Rebind Clover's own BIOS video driver. This file does not implement GOP. */
 #include <Uefi.h>
 #include <Protocol/PciIo.h>
 #include <Protocol/GraphicsOutput.h>
 #include <Protocol/DevicePath.h>
+#include <Protocol/DriverBinding.h>
 #include <Library/UefiBootServicesTableLib.h>
 #include <Library/MemoryAllocationLib.h>
 #include <Library/BaseMemoryLib.h>
 #include "AmdGop.h"
 #include "Bar1Log.h"
 
-#define AMD_GOP_VENDOR_ID       0x1002
-#define AMD_GOP_DEVICE_ID       0x67DF
-#define AMD_GOP_BUS             4
-#define AMD_GOP_DEVICE          0
-#define AMD_GOP_FUNCTION        0
-#define AMD_OLD_BAR0_BASE       0x00000000E0000000ULL
-#define AMD_NEW_BAR0_BASE       0x0000000300000000ULL
-#define AMD_NEW_BAR0_SIZE       0x0000000100000000ULL
-#define GOP_TEST_WIDTH          8
-#define GOP_TEST_HEIGHT         8
+#define AMD_GOP_VENDOR_ID  0x1002
+#define AMD_GOP_DEVICE_ID  0x67DF
+#define AMD_GOP_BUS        4
+#define AMD_GOP_DEVICE     0
+#define AMD_GOP_FUNCTION   0
+#define OLD_BAR0_BASE      0x00000000E0000000ULL
+#define OLD_BAR0_SIZE      0x0000000010000000ULL
 
-STATIC
-EFI_STATUS
+STATIC EFI_STATUS
 OpenAmdGop(
-  IN EFI_HANDLE ImageHandle,
+  IN EFI_HANDLE Agent,
   OUT EFI_HANDLE *GopHandle,
   OUT EFI_GRAPHICS_OUTPUT_PROTOCOL **Gop
   )
 {
   EFI_STATUS Status;
   EFI_HANDLE *Handles;
-  UINTN Count;
-  UINTN Index;
+  UINTN Count, Index;
 
-  if (GopHandle == NULL || Gop == NULL) return EFI_INVALID_PARAMETER;
   *GopHandle = NULL;
   *Gop = NULL;
   Handles = NULL;
   Count = 0;
-
-  Status = gBS->LocateHandleBuffer(ByProtocol,
-                                  &gEfiGraphicsOutputProtocolGuid,
+  Status = gBS->LocateHandleBuffer(ByProtocol, &gEfiGraphicsOutputProtocolGuid,
                                   NULL, &Count, &Handles);
   if (EFI_ERROR(Status)) return Status;
 
   for (Index = 0; Index < Count; ++Index) {
     EFI_GRAPHICS_OUTPUT_PROTOCOL *Candidate;
-    EFI_DEVICE_PATH_PROTOCOL *DevicePath;
-    EFI_DEVICE_PATH_PROTOCOL *Remaining;
+    EFI_DEVICE_PATH_PROTOCOL *Path, *Remaining;
     EFI_HANDLE PciHandle;
     EFI_PCI_IO_PROTOCOL *PciIo;
     UINTN Segment, Bus, Device, Function;
     UINT32 Id;
     BOOLEAN Match;
 
-    Candidate = NULL;
-    DevicePath = NULL;
-    PciIo = NULL;
-    PciHandle = NULL;
-    Match = FALSE;
-
-    Status = gBS->OpenProtocol(Handles[Index],
-                              &gEfiGraphicsOutputProtocolGuid,
-                              (VOID **)&Candidate,
-                              ImageHandle, NULL,
+    Candidate = NULL; Path = NULL; PciIo = NULL; PciHandle = NULL; Match = FALSE;
+    Status = gBS->OpenProtocol(Handles[Index], &gEfiGraphicsOutputProtocolGuid,
+                              (VOID **)&Candidate, Agent, NULL,
                               EFI_OPEN_PROTOCOL_GET_PROTOCOL);
     if (EFI_ERROR(Status) || Candidate == NULL) continue;
 
-    Status = gBS->OpenProtocol(Handles[Index],
-                              &gEfiDevicePathProtocolGuid,
-                              (VOID **)&DevicePath,
-                              ImageHandle, NULL,
+    Status = gBS->OpenProtocol(Handles[Index], &gEfiDevicePathProtocolGuid,
+                              (VOID **)&Path, Agent, NULL,
                               EFI_OPEN_PROTOCOL_GET_PROTOCOL);
-    if (!EFI_ERROR(Status) && DevicePath != NULL) {
-      Remaining = DevicePath;
-      Status = gBS->LocateDevicePath(&gEfiPciIoProtocolGuid,
-                                     &Remaining, &PciHandle);
-      if (!EFI_ERROR(Status) && PciHandle != NULL) {
-        Status = gBS->OpenProtocol(PciHandle,
-                                   &gEfiPciIoProtocolGuid,
-                                   (VOID **)&PciIo,
-                                   ImageHandle, NULL,
+    if (!EFI_ERROR(Status) && Path != NULL) {
+      Remaining = Path;
+      Status = gBS->LocateDevicePath(&gEfiPciIoProtocolGuid, &Remaining, &PciHandle);
+      if (!EFI_ERROR(Status)) {
+        Status = gBS->OpenProtocol(PciHandle, &gEfiPciIoProtocolGuid,
+                                   (VOID **)&PciIo, Agent, NULL,
                                    EFI_OPEN_PROTOCOL_GET_PROTOCOL);
-        if (!EFI_ERROR(Status) && PciIo != NULL) {
-          Status = PciIo->GetLocation(PciIo, &Segment, &Bus,
-                                      &Device, &Function);
-          if (!EFI_ERROR(Status) &&
-              Segment == 0 && Bus == AMD_GOP_BUS &&
-              Device == AMD_GOP_DEVICE &&
-              Function == AMD_GOP_FUNCTION) {
-            Status = PciIo->Pci.Read(PciIo, EfiPciIoWidthUint32,
-                                     0, 1, &Id);
-            if (!EFI_ERROR(Status) &&
-                (UINT16)Id == AMD_GOP_VENDOR_ID &&
-                (UINT16)(Id >> 16) == AMD_GOP_DEVICE_ID) {
-              Match = TRUE;
-            }
+        if (!EFI_ERROR(Status)) {
+          Status = PciIo->GetLocation(PciIo, &Segment, &Bus, &Device, &Function);
+          if (!EFI_ERROR(Status) && Segment == 0 && Bus == AMD_GOP_BUS &&
+              Device == AMD_GOP_DEVICE && Function == AMD_GOP_FUNCTION) {
+            Status = PciIo->Pci.Read(PciIo, EfiPciIoWidthUint32, 0, 1, &Id);
+            if (!EFI_ERROR(Status) && (UINT16)Id == AMD_GOP_VENDOR_ID &&
+                (UINT16)(Id >> 16) == AMD_GOP_DEVICE_ID) Match = TRUE;
           }
         }
-        if (PciIo != NULL) {
-          gBS->CloseProtocol(PciHandle, &gEfiPciIoProtocolGuid,
-                             ImageHandle, NULL);
-        }
+        if (PciIo != NULL)
+          gBS->CloseProtocol(PciHandle, &gEfiPciIoProtocolGuid, Agent, NULL);
       }
-      gBS->CloseProtocol(Handles[Index],
-                         &gEfiDevicePathProtocolGuid,
-                         ImageHandle, NULL);
+      gBS->CloseProtocol(Handles[Index], &gEfiDevicePathProtocolGuid, Agent, NULL);
     }
 
     if (Match) {
@@ -115,248 +84,219 @@ OpenAmdGop(
       FreePool(Handles);
       return EFI_SUCCESS;
     }
-
-    gBS->CloseProtocol(Handles[Index],
-                       &gEfiGraphicsOutputProtocolGuid,
-                       ImageHandle, NULL);
+    gBS->CloseProtocol(Handles[Index], &gEfiGraphicsOutputProtocolGuid, Agent, NULL);
   }
-
   FreePool(Handles);
   return EFI_NOT_FOUND;
 }
 
-STATIC
-VOID
-CloseAmdGop(IN EFI_HANDLE ImageHandle, IN EFI_HANDLE Handle)
+STATIC VOID
+CloseAmdGop(IN EFI_HANDLE Agent, IN EFI_HANDLE Handle)
 {
-  if (Handle != NULL) {
-    gBS->CloseProtocol(Handle, &gEfiGraphicsOutputProtocolGuid,
-                       ImageHandle, NULL);
-  }
-}
-
-EFI_STATUS
-EFIAPI
-CaptureAmdGop(IN EFI_HANDLE ImageHandle, OUT AMD_GOP_SNAPSHOT *Snapshot)
-{
-  EFI_STATUS Status;
-  EFI_HANDLE Handle;
-  EFI_GRAPHICS_OUTPUT_PROTOCOL *Gop;
-
-  if (Snapshot == NULL) return EFI_INVALID_PARAMETER;
-  SetMem(Snapshot, sizeof(*Snapshot), 0);
-  Handle = NULL;
-  Gop = NULL;
-
-  Status = OpenAmdGop(ImageHandle, &Handle, &Gop);
-  Bar1LogStatus(L"AMD GOP: locate GPU-associated GOP", Status);
-  if (EFI_ERROR(Status)) return Status;
-
-  if (Gop->Mode == NULL || Gop->Mode->Info == NULL ||
-      Gop->Mode->FrameBufferSize == 0 ||
-      Gop->Mode->FrameBufferBase < AMD_OLD_BAR0_BASE ||
-      Gop->Mode->FrameBufferBase >= AMD_OLD_BAR0_BASE + 0x10000000ULL ||
-      Gop->Mode->FrameBufferSize >
-        (AMD_OLD_BAR0_BASE + 0x10000000ULL) - Gop->Mode->FrameBufferBase) {
-    Status = EFI_COMPROMISED_DATA;
-  } else {
-    Snapshot->Handle = Handle;
-    Snapshot->FrameBufferBase = Gop->Mode->FrameBufferBase;
-    Snapshot->FrameBufferSize = Gop->Mode->FrameBufferSize;
-    Snapshot->ModeNumber = Gop->Mode->Mode;
-    Snapshot->Valid = TRUE;
-    Bar1LogPrint(L"AMD GOP snapshot: handle=%p mode=%u framebuffer=0x%016Lx size=0x%Lx offset=0x%Lx\n",
-                 Handle, Snapshot->ModeNumber, Snapshot->FrameBufferBase,
-                 (UINT64)Snapshot->FrameBufferSize,
-                 Snapshot->FrameBufferBase - AMD_OLD_BAR0_BASE);
-  }
-
-  CloseAmdGop(ImageHandle, Handle);
-  return Status;
-}
-
-STATIC
-EFI_STATUS
-TestAmdGopBlt(IN EFI_GRAPHICS_OUTPUT_PROTOCOL *Gop)
-{
-  EFI_STATUS ReadStatus, WriteStatus;
-  EFI_GRAPHICS_OUTPUT_BLT_PIXEL *Pixels;
-  UINTN Bytes;
-
-  Bytes = GOP_TEST_WIDTH * GOP_TEST_HEIGHT *
-          sizeof(EFI_GRAPHICS_OUTPUT_BLT_PIXEL);
-  Pixels = AllocatePool(Bytes);
-  if (Pixels == NULL) return EFI_OUT_OF_RESOURCES;
-
-  ReadStatus = Gop->Blt(Gop, Pixels, EfiBltVideoToBltBuffer,
-                        0, 0, 0, 0, GOP_TEST_WIDTH, GOP_TEST_HEIGHT,
-                        GOP_TEST_WIDTH * sizeof(EFI_GRAPHICS_OUTPUT_BLT_PIXEL));
-  Bar1LogStatus(L"AMD GOP BLT video-to-buffer", ReadStatus);
-
-  WriteStatus = EFI_NOT_STARTED;
-  if (!EFI_ERROR(ReadStatus)) {
-    WriteStatus = Gop->Blt(Gop, Pixels, EfiBltBufferToVideo,
-                            0, 0, 0, 0, GOP_TEST_WIDTH, GOP_TEST_HEIGHT,
-                            GOP_TEST_WIDTH * sizeof(EFI_GRAPHICS_OUTPUT_BLT_PIXEL));
-    Bar1LogStatus(L"AMD GOP BLT buffer-to-video", WriteStatus);
-  }
-  FreePool(Pixels);
-  return EFI_ERROR(ReadStatus) ? ReadStatus : WriteStatus;
+  if (Handle != NULL)
+    gBS->CloseProtocol(Handle, &gEfiGraphicsOutputProtocolGuid, Agent, NULL);
 }
 
 /*
- * Relocate the GOP's published framebuffer base first, matching the active
- * NVIDIA path, then ask the GOP implementation to reapply the current mode.
- * Some GOP implementations may consume the updated mode descriptor during
- * SetMode; others may overwrite it from private state. The post-call checks
- * below distinguish those outcomes and force PCI rollback on a mismatch.
+ * Match the BY_DRIVER owner of the GPU's PCI I/O protocol to its Driver
+ * Binding instance. This finds the driver already managing this controller,
+ * rather than guessing from all drivers that might claim VGA compatibility.
  */
-STATIC
-EFI_STATUS
-ReinitializeAmdGop(
-  IN EFI_GRAPHICS_OUTPUT_PROTOCOL *Gop,
-  IN UINT32 ModeNumber,
-  IN UINT64 ExpectedBase,
-  IN UINTN ExpectedSize
+STATIC EFI_STATUS
+FindBoundVideoDriver(
+  IN EFI_HANDLE Agent,
+  IN EFI_HANDLE Controller,
+  OUT AMD_GOP_DRIVER_CONTEXT *Context
   )
 {
   EFI_STATUS Status;
+  EFI_OPEN_PROTOCOL_INFORMATION_ENTRY *Info;
+  UINTN InfoCount, I, J, BindingCount, Matches;
+  EFI_HANDLE *BindingHandles;
+  EFI_DRIVER_BINDING_PROTOCOL *Binding;
 
-  if (Gop == NULL || Gop->Mode == NULL || Gop->Mode->Info == NULL ||
-      Gop->SetMode == NULL) {
-    return EFI_UNSUPPORTED;
-  }
-
-  if (Gop->Mode->Mode != ModeNumber ||
-      Gop->Mode->FrameBufferSize != ExpectedSize) {
-    return EFI_COMPROMISED_DATA;
-  }
-
-  Bar1LogPrint(
-    L"AMD GOP: setting FrameBufferBase=0x%016Lx before SetMode(%u).\n",
-    ExpectedBase,
-    ModeNumber
-    );
-
-  Gop->Mode->FrameBufferBase = ExpectedBase;
-  if (Gop->Mode->FrameBufferBase != ExpectedBase) {
-    Bar1LogEvent(L"AMD GOP: framebuffer base assignment did not stick");
-    return EFI_DEVICE_ERROR;
-  }
-
-  Bar1LogEvent(L"AMD GOP: framebuffer base updated; calling SetMode");
-  Status = Gop->SetMode(Gop, ModeNumber);
-  Bar1LogStatus(L"AMD GOP SetMode after framebuffer relocation", Status);
+  Info = NULL; InfoCount = 0; BindingHandles = NULL; BindingCount = 0; Matches = 0;
+  Status = gBS->OpenProtocolInformation(Controller, &gEfiPciIoProtocolGuid,
+                                        &Info, &InfoCount);
+  if (EFI_ERROR(Status)) return Status;
+  Status = gBS->LocateHandleBuffer(ByProtocol, &gEfiDriverBindingProtocolGuid,
+                                   NULL, &BindingCount, &BindingHandles);
   if (EFI_ERROR(Status)) {
+    FreePool(Info);
     return Status;
   }
 
-  if (Gop->Mode == NULL || Gop->Mode->Info == NULL ||
-      Gop->Mode->Mode != ModeNumber ||
-      Gop->Mode->FrameBufferBase != ExpectedBase ||
-      Gop->Mode->FrameBufferSize != ExpectedSize) {
-    if (Gop->Mode != NULL) {
-      Bar1LogPrint(
-        L"AMD GOP post-SetMode mismatch: mode=%u base=0x%016Lx "
-        L"size=0x%Lx expectedMode=%u expectedBase=0x%016Lx "
-        L"expectedSize=0x%Lx\n",
-        Gop->Mode->Mode,
-        Gop->Mode->FrameBufferBase,
-        (UINT64)Gop->Mode->FrameBufferSize,
-        ModeNumber,
-        ExpectedBase,
-        (UINT64)ExpectedSize
-        );
+  for (I = 0; I < InfoCount; ++I) {
+    if ((Info[I].Attributes & EFI_OPEN_PROTOCOL_BY_DRIVER) == 0) continue;
+    for (J = 0; J < BindingCount; ++J) {
+      Binding = NULL;
+      Status = gBS->OpenProtocol(BindingHandles[J], &gEfiDriverBindingProtocolGuid,
+                                (VOID **)&Binding, Agent, NULL,
+                                EFI_OPEN_PROTOCOL_GET_PROTOCOL);
+      if (EFI_ERROR(Status) || Binding == NULL) continue;
+      if (Binding->DriverBindingHandle == Info[I].AgentHandle &&
+          Binding->ImageHandle != NULL && Binding->Start != NULL &&
+          Binding->Stop != NULL) {
+        ++Matches;
+        Context->BindingHandle = BindingHandles[J];
+        Context->Binding = Binding;
+        Context->DriverImageHandle = Binding->ImageHandle;
+      } else {
+        gBS->CloseProtocol(BindingHandles[J], &gEfiDriverBindingProtocolGuid,
+                           Agent, NULL);
+      }
+      if (Matches > 1) break;
     }
-    return EFI_DEVICE_ERROR;
+    if (Matches > 1) break;
   }
 
-  Bar1LogEvent(L"AMD GOP: post-SetMode framebuffer descriptor verified");
-  Status = TestAmdGopBlt(Gop);
-  if (EFI_ERROR(Status)) return Status;
+  FreePool(BindingHandles);
+  FreePool(Info);
+  if (Matches != 1) {
+    if (Context->BindingHandle != NULL)
+      gBS->CloseProtocol(Context->BindingHandle, &gEfiDriverBindingProtocolGuid,
+                         Agent, NULL);
+    SetMem(Context, sizeof(*Context), 0);
+    return (Matches == 0) ? EFI_NOT_FOUND : EFI_COMPROMISED_DATA;
+  }
 
+  Context->AgentHandle = Agent;
+  Context->ControllerHandle = Controller;
+  Bar1LogPrint(L"AMD GOP: active driver binding=%p image=%p version=0x%08x\n",
+               Context->BindingHandle, Context->DriverImageHandle,
+               Context->Binding->Version);
   return EFI_SUCCESS;
 }
 
-EFI_STATUS
-EFIAPI
-RelocateAmdGopFramebuffer(
-  IN EFI_HANDLE ImageHandle,
-  IN CONST AMD_GOP_SNAPSHOT *Snapshot
+EFI_STATUS EFIAPI
+DisconnectAmdGopDriver(
+  IN EFI_HANDLE Agent,
+  IN EFI_HANDLE Controller,
+  OUT AMD_GOP_DRIVER_CONTEXT *Context
   )
 {
   EFI_STATUS Status;
-  EFI_HANDLE Handle;
-  EFI_GRAPHICS_OUTPUT_PROTOCOL *Gop;
-  UINT64 Offset;
-  UINT64 NewBase;
+  EFI_HANDLE OldHandle;
+  EFI_GRAPHICS_OUTPUT_PROTOCOL *OldGop;
 
-  if (Snapshot == NULL || !Snapshot->Valid) return EFI_INVALID_PARAMETER;
-  Handle = NULL;
-  Gop = NULL;
+  if (Context == NULL || Controller == NULL) return EFI_INVALID_PARAMETER;
+  SetMem(Context, sizeof(*Context), 0);
 
-  Status = OpenAmdGop(ImageHandle, &Handle, &Gop);
+  Status = OpenAmdGop(Agent, &OldHandle, &OldGop);
   if (EFI_ERROR(Status)) return Status;
-  if (Handle != Snapshot->Handle || Gop->Mode == NULL ||
-      Gop->Mode->FrameBufferBase != Snapshot->FrameBufferBase ||
-      Gop->Mode->FrameBufferSize != Snapshot->FrameBufferSize) {
-    Status = EFI_ABORTED;
-    goto Done;
+  if (OldGop->Mode == NULL || OldGop->Mode->Info == NULL ||
+      OldGop->Mode->FrameBufferSize == 0 ||
+      OldGop->Mode->FrameBufferBase < OLD_BAR0_BASE ||
+      OldGop->Mode->FrameBufferBase >= OLD_BAR0_BASE + OLD_BAR0_SIZE ||
+      OldGop->Mode->FrameBufferSize >
+        OLD_BAR0_BASE + OLD_BAR0_SIZE - OldGop->Mode->FrameBufferBase) {
+    CloseAmdGop(Agent, OldHandle);
+    return EFI_COMPROMISED_DATA;
   }
+  Bar1LogPrint(L"AMD GOP: old Clover instance=%p mode=%u framebuffer=0x%016Lx size=0x%Lx\n",
+               OldHandle, OldGop->Mode->Mode, OldGop->Mode->FrameBufferBase,
+               (UINT64)OldGop->Mode->FrameBufferSize);
+  CloseAmdGop(Agent, OldHandle);
 
-  Offset = Snapshot->FrameBufferBase - AMD_OLD_BAR0_BASE;
-  if (Offset > AMD_NEW_BAR0_SIZE ||
-      (UINT64)Snapshot->FrameBufferSize > AMD_NEW_BAR0_SIZE - Offset) {
-    Status = EFI_BAD_BUFFER_SIZE;
-    goto Done;
-  }
+  Status = FindBoundVideoDriver(Agent, Controller, Context);
+  if (EFI_ERROR(Status)) return Status;
 
-  NewBase = AMD_NEW_BAR0_BASE + Offset;
-  Bar1LogPrint(L"AMD GOP reinit: old=0x%016Lx offset=0x%Lx expectedNew=0x%016Lx size=0x%Lx\n",
-               Snapshot->FrameBufferBase, Offset, NewBase,
-               (UINT64)Snapshot->FrameBufferSize);
-
-  Status = ReinitializeAmdGop(Gop, Snapshot->ModeNumber, NewBase,
-                              Snapshot->FrameBufferSize);
+  Bar1LogEvent(L"AMD GOP: disconnecting Clover video driver; Stop() will remove old GOP child");
+  Status = gBS->DisconnectController(Controller, Context->DriverImageHandle, NULL);
+  Bar1LogStatus(L"AMD GOP: DisconnectController", Status);
   if (EFI_ERROR(Status)) {
-    Bar1LogPrint(L"AMD GOP driver did not establish a verified new framebuffer mapping; PCI transaction must roll back.\n");
-    goto Done;
+    gBS->CloseProtocol(Context->BindingHandle, &gEfiDriverBindingProtocolGuid,
+                       Agent, NULL);
+    SetMem(Context, sizeof(*Context), 0);
+    return Status;
   }
+  Context->Disconnected = TRUE;
 
-  Bar1LogPrint(L"AMD GOP framebuffer descriptor, SetMode, and BLT checks completed.\n");
+  Status = OpenAmdGop(Agent, &OldHandle, &OldGop);
+  if (!EFI_ERROR(Status)) {
+    CloseAmdGop(Agent, OldHandle);
+    Bar1LogPrint(L"AMD GOP: old GOP child remains after disconnect; aborting before BAR writes\n");
+    return EFI_DEVICE_ERROR;
+  }
+  if (Status != EFI_NOT_FOUND) return Status;
+  Bar1LogEvent(L"AMD GOP: old GOP child removed; Clover private mode state discarded");
+  return EFI_SUCCESS;
+}
 
-Done:
-  CloseAmdGop(ImageHandle, Handle);
+EFI_STATUS EFIAPI
+ConnectAmdGopDriver(IN AMD_GOP_DRIVER_CONTEXT *Context)
+{
+  EFI_STATUS Status;
+  EFI_HANDLE DriverImageList[2];
+
+  if (Context == NULL || Context->Binding == NULL ||
+      Context->ControllerHandle == NULL || Context->DriverImageHandle == NULL)
+    return EFI_INVALID_PARAMETER;
+  if (!Context->Disconnected) return EFI_ALREADY_STARTED;
+
+  DriverImageList[0] = Context->DriverImageHandle;
+  DriverImageList[1] = NULL;
+  Bar1LogEvent(L"AMD GOP: asking UEFI to Start the same Clover video driver");
+  Status = gBS->ConnectController(Context->ControllerHandle,
+                                  DriverImageList, NULL, TRUE);
+  Bar1LogStatus(L"AMD GOP: ConnectController", Status);
+  if (!EFI_ERROR(Status)) Context->Disconnected = FALSE;
   return Status;
 }
 
-VOID
-EFIAPI
-RestoreAmdGopFramebuffer(
-  IN EFI_HANDLE ImageHandle,
-  IN CONST AMD_GOP_SNAPSHOT *Snapshot
+EFI_STATUS EFIAPI
+VerifyAmdGopFramebuffer(
+  IN EFI_HANDLE Agent,
+  IN EFI_PHYSICAL_ADDRESS ApertureBase,
+  IN UINT64 ApertureSize
   )
 {
+  EFI_STATUS Status;
   EFI_HANDLE Handle;
   EFI_GRAPHICS_OUTPUT_PROTOCOL *Gop;
-  EFI_STATUS Status;
+  UINT64 ApertureEnd;
 
-  if (Snapshot == NULL || !Snapshot->Valid) return;
-  Handle = NULL;
-  Gop = NULL;
-  Status = OpenAmdGop(ImageHandle, &Handle, &Gop);
-  Bar1LogStatus(L"AMD GOP rollback: reopen GOP", Status);
-  if (!EFI_ERROR(Status) && Handle == Snapshot->Handle) {
-    Status = ReinitializeAmdGop(Gop, Snapshot->ModeNumber,
-                                Snapshot->FrameBufferBase,
-                                Snapshot->FrameBufferSize);
-    Bar1LogStatus(L"AMD GOP rollback: restore original mode/mapping", Status);
-  } else if (!EFI_ERROR(Status)) {
-    Bar1LogEvent(L"AMD GOP rollback: handle changed; refusing to edit another GOP instance");
-    Status = EFI_ABORTED;
+  if (ApertureSize == 0 || ApertureBase > MAX_UINT64 - ApertureSize)
+    return EFI_INVALID_PARAMETER;
+  Handle = NULL; Gop = NULL;
+  Status = OpenAmdGop(Agent, &Handle, &Gop);
+  if (EFI_ERROR(Status)) return Status;
+
+  if (Gop->Mode == NULL || Gop->Mode->Info == NULL ||
+      Gop->Mode->FrameBufferSize == 0 || Gop->QueryMode == NULL ||
+      Gop->SetMode == NULL || Gop->Blt == NULL) {
+    Status = EFI_COMPROMISED_DATA;
+  } else {
+    ApertureEnd = ApertureBase + ApertureSize;
+    if (Gop->Mode->FrameBufferBase < ApertureBase ||
+        Gop->Mode->FrameBufferBase >= ApertureEnd ||
+        Gop->Mode->FrameBufferSize > ApertureEnd - Gop->Mode->FrameBufferBase) {
+      Status = EFI_DEVICE_ERROR;
+      Bar1LogPrint(L"AMD GOP: framebuffer 0x%016Lx size=0x%Lx outside aperture 0x%016Lx-0x%016Lx\n",
+                   Gop->Mode->FrameBufferBase, (UINT64)Gop->Mode->FrameBufferSize,
+                   ApertureBase, ApertureEnd - 1);
+    } else {
+      Status = EFI_SUCCESS;
+      Bar1LogPrint(L"AMD GOP: fresh Clover GOP verified handle=%p mode=%u %ux%u framebuffer=0x%016Lx size=0x%Lx\n",
+                   Handle, Gop->Mode->Mode,
+                   Gop->Mode->Info->HorizontalResolution,
+                   Gop->Mode->Info->VerticalResolution,
+                   Gop->Mode->FrameBufferBase,
+                   (UINT64)Gop->Mode->FrameBufferSize);
+    }
   }
-  if (EFI_ERROR(Status)) {
-    Bar1LogPrint(L"WARNING: GOP rollback/reinitialization failed: %r\n", Status);
-  }
-  if (Handle != NULL) CloseAmdGop(ImageHandle, Handle);
+  if (EFI_ERROR(Status))
+    Bar1LogPrint(L"AMD GOP: framebuffer verification failed: %r\n", Status);
+  CloseAmdGop(Agent, Handle);
+  return Status;
+}
+
+VOID EFIAPI
+ReleaseAmdGopDriverContext(IN AMD_GOP_DRIVER_CONTEXT *Context)
+{
+  if (Context == NULL) return;
+  if (Context->BindingHandle != NULL && Context->AgentHandle != NULL)
+    gBS->CloseProtocol(Context->BindingHandle, &gEfiDriverBindingProtocolGuid,
+                       Context->AgentHandle, NULL);
+  SetMem(Context, sizeof(*Context), 0);
 }
