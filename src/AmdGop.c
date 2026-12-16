@@ -205,11 +205,11 @@ TestAmdGopBlt(IN EFI_GRAPHICS_OUTPUT_PROTOCOL *Gop)
 }
 
 /*
- * A GOP framebuffer address is driver-owned state, not an application-owned
- * descriptor that can safely be edited. SetMode is the standard GOP entry
- * point that gives the implementation an opportunity to rebuild its internal
- * framebuffer mapping after PCI BAR changes. We require it to publish the
- * expected BAR-relative address; otherwise the transaction must roll back.
+ * Relocate the GOP's published framebuffer base first, matching the active
+ * NVIDIA path, then ask the GOP implementation to reapply the current mode.
+ * Some GOP implementations may consume the updated mode descriptor during
+ * SetMode; others may overwrite it from private state. The post-call checks
+ * below distinguish those outcomes and force PCI rollback on a mismatch.
  */
 STATIC
 EFI_STATUS
@@ -222,29 +222,56 @@ ReinitializeAmdGop(
 {
   EFI_STATUS Status;
 
-  if (Gop == NULL || Gop->Mode == NULL || Gop->SetMode == NULL) {
+  if (Gop == NULL || Gop->Mode == NULL || Gop->Mode->Info == NULL ||
+      Gop->SetMode == NULL) {
     return EFI_UNSUPPORTED;
   }
 
-  Bar1LogPrint(L"AMD GOP: calling SetMode(%u) to rebuild driver framebuffer mapping.\n",
-               ModeNumber);
+  if (Gop->Mode->Mode != ModeNumber ||
+      Gop->Mode->FrameBufferSize != ExpectedSize) {
+    return EFI_COMPROMISED_DATA;
+  }
+
+  Bar1LogPrint(
+    L"AMD GOP: setting FrameBufferBase=0x%016Lx before SetMode(%u).\\n",
+    ExpectedBase,
+    ModeNumber
+    );
+
+  Gop->Mode->FrameBufferBase = ExpectedBase;
+  if (Gop->Mode->FrameBufferBase != ExpectedBase) {
+    Bar1LogEvent(L"AMD GOP: framebuffer base assignment did not stick");
+    return EFI_DEVICE_ERROR;
+  }
+
+  Bar1LogEvent(L"AMD GOP: framebuffer base updated; calling SetMode");
   Status = Gop->SetMode(Gop, ModeNumber);
-  Bar1LogStatus(L"AMD GOP SetMode reinitialization", Status);
-  if (EFI_ERROR(Status)) return Status;
+  Bar1LogStatus(L"AMD GOP SetMode after framebuffer relocation", Status);
+  if (EFI_ERROR(Status)) {
+    return Status;
+  }
 
   if (Gop->Mode == NULL || Gop->Mode->Info == NULL ||
       Gop->Mode->Mode != ModeNumber ||
       Gop->Mode->FrameBufferBase != ExpectedBase ||
       Gop->Mode->FrameBufferSize != ExpectedSize) {
     if (Gop->Mode != NULL) {
-      Bar1LogPrint(L"AMD GOP mapping mismatch: mode=%u base=0x%016Lx size=0x%Lx expectedBase=0x%016Lx expectedSize=0x%Lx\n",
-                   Gop->Mode->Mode, Gop->Mode->FrameBufferBase,
-                   (UINT64)Gop->Mode->FrameBufferSize, ExpectedBase,
-                   (UINT64)ExpectedSize);
+      Bar1LogPrint(
+        L"AMD GOP post-SetMode mismatch: mode=%u base=0x%016Lx "
+        L"size=0x%Lx expectedMode=%u expectedBase=0x%016Lx "
+        L"expectedSize=0x%Lx\\n",
+        Gop->Mode->Mode,
+        Gop->Mode->FrameBufferBase,
+        (UINT64)Gop->Mode->FrameBufferSize,
+        ModeNumber,
+        ExpectedBase,
+        (UINT64)ExpectedSize
+        );
     }
     return EFI_DEVICE_ERROR;
   }
 
+  Bar1LogEvent(L"AMD GOP: post-SetMode framebuffer descriptor verified");
   return TestAmdGopBlt(Gop);
 }
 
