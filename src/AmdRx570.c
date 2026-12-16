@@ -13,7 +13,6 @@
 **/
 #include <Uefi.h>
 #include <Protocol/PciIo.h>
-#include "AmdGop.h"
 #include <Library/UefiBootServicesTableLib.h>
 #include <Library/BaseMemoryLib.h>
 #include "Bar1Log.h"
@@ -304,7 +303,6 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
   UINTN Bus;
   UINTN Device;
   UINTN Function;
-  AMD_GOP_SNAPSHOT GopSnapshot;
 
   Handles = NULL;
   Records = NULL;
@@ -314,15 +312,6 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
   BestSecondary = 0;
 
   Bar1LogPrint(L"\n=== AMD RX 570 MINIMAL PCIe ReBAR PREFLIGHT ===\n");
-  SetMem(&GopSnapshot, sizeof(GopSnapshot), 0);
-  Status = CaptureAmdGop(ImageHandle, &GopSnapshot);
-  Bar1LogStatus(L"GOP pre-remap capture", Status);
-  if (EFI_ERROR(Status) || !GopSnapshot.Valid) {
-    Bar1LogPrint(L"ABORT: could not capture the RX 570's active GOP framebuffer before BAR relocation.\n");
-    return EFI_ERROR(Status) ? Status : EFI_NOT_FOUND;
-  }
-
-
   Status = gBS->LocateHandleBuffer(ByProtocol, &gEfiPciIoProtocolGuid,
                                   NULL, &Count, &Handles);
   if (EFI_ERROR(Status)) return Status;
@@ -610,9 +599,7 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
       TxStatus = EFI_DEVICE_ERROR; goto Rollback;
     }
 
-    TxStatus = RelocateAmdGopFramebuffer(ImageHandle, &GopSnapshot);
-    Bar1LogStatus(L"GOP framebuffer relocation and BLT verification", TxStatus);
-    if (EFI_ERROR(TxStatus)) goto Rollback;
+    Bar1LogPrint(L"WARNING: AMD GOP was not reinitialized; do not use the Clover shell after this BAR move. Reboot/reset before continuing.\n");
 
     Bar1LogPrint(L"TRANSACTION PASS: RX 570 BAR0=4GiB at 0x%016Lx, BAR2 at 0x%016Lx; only 00:07.0 window changed.\n",
           AMD_TARGET_BAR0_BASE, AMD_TARGET_BAR2_BASE);
@@ -637,7 +624,6 @@ Rollback:
     if (EFI_ERROR(Write32(Bridge, PCI_CFG_PREF_LIMIT_UPPER, OldPrefLimitHi))) RollbackStatus = EFI_DEVICE_ERROR;
     if (EFI_ERROR(Write32(Bridge, PCI_CFG_PREF_WINDOW, OldPref))) RollbackStatus = EFI_DEVICE_ERROR;
     if (EFI_ERROR(Write16(Gpu, PCI_CFG_COMMAND, (UINT16)GpuCmdStatus))) RollbackStatus = EFI_DEVICE_ERROR;
-    RestoreAmdGopFramebuffer(ImageHandle, &GopSnapshot);
     Bar1LogPrint(L"ROLLBACK %s\n", EFI_ERROR(RollbackStatus) ? L"FAILED - do not continue boot" : L"completed");
     Status = EFI_ERROR(RollbackStatus) ? EFI_ABORTED : TxStatus;
   }
