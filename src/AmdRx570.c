@@ -645,6 +645,32 @@ Write16(EFI_PCI_IO_PROTOCOL *PciIo, UINTN Offset, UINT16 Value)
 
 STATIC
 EFI_STATUS
+VerifyConfig32(
+  IN CONST CHAR16 *Label,
+  IN EFI_PCI_IO_PROTOCOL *PciIo,
+  IN UINTN Offset,
+  IN UINT32 Mask,
+  IN UINT32 Expected
+  )
+{
+  EFI_STATUS Status;
+  UINT32 Actual;
+
+  Actual = 0;
+  Status = Read32(PciIo, Offset, &Actual);
+  if (EFI_ERROR(Status)) {
+    Bar1LogPrint(L"VERIFY FAIL: %s offset=0x%03x read=%r expected=%08x mask=%08x\\n",
+          Label, Offset, Status, Expected, Mask);
+    return Status;
+  }
+  Bar1LogPrint(L"VERIFY %s offset=0x%03x actual=%08x expected=%08x mask=%08x %s\\n",
+        Label, Offset, Actual, Expected, Mask,
+        ((Actual & Mask) == (Expected & Mask)) ? L"PASS" : L"MISMATCH");
+  return ((Actual & Mask) == (Expected & Mask)) ? EFI_SUCCESS : EFI_DEVICE_ERROR;
+}
+
+STATIC
+EFI_STATUS
 CheckTargetMemoryMap(VOID)
 {
   EFI_STATUS Status;
@@ -1037,39 +1063,40 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
     TxStatus = Write32(Bridge, PCI_CFG_PREF_WINDOW, AMD_TARGET_PREF_LOW);
     if (EFI_ERROR(TxStatus)) goto Rollback;
 
-    // Verify every programmed field before restoring endpoint decode.
-    if (EFI_ERROR(Read32(Gpu, RebarOffset + 4, &Verify)) ||
-        ((Verify >> REBAR_SIZE_SHIFT) & REBAR_SIZE_MASK) != REBAR_4G_SIZE_INDEX) {
-      TxStatus = EFI_DEVICE_ERROR; goto Rollback;
-    }
-    if (EFI_ERROR(Read32(Gpu, PCI_CFG_BAR0, &Verify)) ||
-        (Verify & 0xFFFFFFF0U) != (UINT32)(AMD_TARGET_BAR0_BASE & 0xFFFFFFF0ULL)) {
-      TxStatus = EFI_DEVICE_ERROR; goto Rollback;
-    }
-    if (EFI_ERROR(Read32(Gpu, PCI_CFG_BAR0 + 4, &Verify)) ||
-        Verify != (UINT32)(AMD_TARGET_BAR0_BASE >> 32)) {
-      TxStatus = EFI_DEVICE_ERROR; goto Rollback;
-    }
-    if (EFI_ERROR(Read32(Gpu, 0x18, &Verify)) ||
-        (Verify & 0xFFFFFFF0U) != (UINT32)(AMD_TARGET_BAR2_BASE & 0xFFFFFFF0ULL)) {
-      TxStatus = EFI_DEVICE_ERROR; goto Rollback;
-    }
-    if (EFI_ERROR(Read32(Gpu, 0x1C, &Verify)) ||
-        Verify != (UINT32)(AMD_TARGET_BAR2_BASE >> 32)) {
-      TxStatus = EFI_DEVICE_ERROR; goto Rollback;
-    }
-    if (EFI_ERROR(Read32(Bridge, PCI_CFG_PREF_WINDOW, &Verify)) ||
-        Verify != AMD_TARGET_PREF_LOW) {
-      TxStatus = EFI_DEVICE_ERROR; goto Rollback;
-    }
-    if (EFI_ERROR(Read32(Bridge, PCI_CFG_PREF_BASE_UPPER, &Verify)) ||
-        Verify != AMD_TARGET_PREF_BASE_HI) {
-      TxStatus = EFI_DEVICE_ERROR; goto Rollback;
-    }
-    if (EFI_ERROR(Read32(Bridge, PCI_CFG_PREF_LIMIT_UPPER, &Verify)) ||
-        Verify != AMD_TARGET_PREF_LIMIT_HI) {
-      TxStatus = EFI_DEVICE_ERROR; goto Rollback;
-    }
+    // Verify each field separately and log the observed value. This identifies
+    // the exact register that a firmware/bridge silently rejects or masks.
+    Bar1LogPrint(L"VERIFY PHASE: checking ReBAR and GPU BAR assignments.\\n");
+    TxStatus = VerifyConfig32(L"GPU ReBAR control", Gpu, RebarOffset + 4,
+                              (REBAR_SIZE_MASK << REBAR_SIZE_SHIFT),
+                              (REBAR_4G_SIZE_INDEX << REBAR_SIZE_SHIFT));
+    if (EFI_ERROR(TxStatus)) goto Rollback;
+    TxStatus = VerifyConfig32(L"GPU BAR0 low", Gpu, PCI_CFG_BAR0,
+                              0xFFFFFFF0U,
+                              (UINT32)(AMD_TARGET_BAR0_BASE & 0xFFFFFFF0ULL));
+    if (EFI_ERROR(TxStatus)) goto Rollback;
+    TxStatus = VerifyConfig32(L"GPU BAR0 high", Gpu, PCI_CFG_BAR0 + 4,
+                              0xFFFFFFFFU,
+                              (UINT32)(AMD_TARGET_BAR0_BASE >> 32));
+    if (EFI_ERROR(TxStatus)) goto Rollback;
+    TxStatus = VerifyConfig32(L"GPU BAR2 low", Gpu, 0x18, 0xFFFFFFF0U,
+                              (UINT32)(AMD_TARGET_BAR2_BASE & 0xFFFFFFF0ULL));
+    if (EFI_ERROR(TxStatus)) goto Rollback;
+    TxStatus = VerifyConfig32(L"GPU BAR2 high", Gpu, 0x1C, 0xFFFFFFFFU,
+                              (UINT32)(AMD_TARGET_BAR2_BASE >> 32));
+    if (EFI_ERROR(TxStatus)) goto Rollback;
+
+    Bar1LogPrint(L"VERIFY PHASE: checking 00:07.0 prefetch window.\\n");
+    TxStatus = VerifyConfig32(L"bridge prefetch low", Bridge, PCI_CFG_PREF_WINDOW,
+                              0xFFFFFFFFU, AMD_TARGET_PREF_LOW);
+    if (EFI_ERROR(TxStatus)) goto Rollback;
+    TxStatus = VerifyConfig32(L"bridge prefetch upper base", Bridge,
+                              PCI_CFG_PREF_BASE_UPPER, 0xFFFFFFFFU,
+                              AMD_TARGET_PREF_BASE_HI);
+    if (EFI_ERROR(TxStatus)) goto Rollback;
+    TxStatus = VerifyConfig32(L"bridge prefetch upper limit", Bridge,
+                              PCI_CFG_PREF_LIMIT_UPPER, 0xFFFFFFFFU,
+                              AMD_TARGET_PREF_LIMIT_HI);
+    if (EFI_ERROR(TxStatus)) goto Rollback;
 
     // Restore the original GPU command register exactly, including status
     // bits via the standard config-write semantics used by this platform.
