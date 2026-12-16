@@ -242,12 +242,19 @@ RelocateAmdGopFramebuffer(
                Snapshot->FrameBufferBase, Offset, NewBase,
                (UINT64)Snapshot->FrameBufferSize);
 
+  // GOP publishes the framebuffer's physical base in Mode. Relocate that
+  // descriptor by preserving its exact offset within BAR0; do not change the
+  // mode, resolution, stride, pixel format, or framebuffer size.
   Gop->Mode->FrameBufferBase = NewBase;
-  if (Gop->Mode->FrameBufferBase != NewBase) {
+  if (Gop->Mode->FrameBufferBase != NewBase ||
+      Gop->Mode->FrameBufferBase - AMD_NEW_BAR0_BASE != Offset) {
     Status = EFI_DEVICE_ERROR;
     Gop->Mode->FrameBufferBase = Snapshot->FrameBufferBase;
     goto Done;
   }
+  Bar1LogPrint(L"AMD GOP offset check: oldOffset=0x%Lx newOffset=0x%Lx PASS\n",
+               Snapshot->FrameBufferBase - AMD_OLD_BAR0_BASE,
+               Gop->Mode->FrameBufferBase - AMD_NEW_BAR0_BASE);
 
   Status = TestAmdGopBlt(Gop);
   if (EFI_ERROR(Status)) {
