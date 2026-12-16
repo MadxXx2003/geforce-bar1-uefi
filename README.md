@@ -1,41 +1,56 @@
-# GeForce BAR1 UEFI
+# GeForce BAR1 UEFI — AMD RX 570 / Clover branch
 
-Experimental EDK II UEFI application for resizes bar1 before chainbooting windows on NVIDIA Turing systems with less than or equal to 8gb of vram.
-this project was inspired by [geforce-bar1-resize](https://github.com/noon-at-cgn/geforce-bar1-resize) and mostly written by Chatgpt over 3 days
+This branch adds an AMD Polaris path for the XFX Radeon RX 570 (PCI ID
+`1002:67DF`) in a Dell Precision T7500 that has legacy BIOS firmware.
 
-## Current status: Fully booting with windows and fully detected on gpu-z
+## Execution environment
 
-This revision adds:
+The T7500 does not provide native UEFI. The application is intended to be
+launched by **Clover**, which supplies the UEFI application environment.
+It does not assume that DXE GCD services or native motherboard UEFI resource
+allocation services exist.
 
-- mostly logging
+## AMD path status
+
+The AMD path is intentionally separate from the NVIDIA Turing implementation:
+
+- Finds the RX 570 by PCI vendor/device ID rather than assuming a BDF.
+- Finds the closest enumerated upstream Type-1 PCI bridge from its bus range.
+- Reads the standard PCIe Resizable BAR extended capability.
+- Checks the BAR0 size bitmap for the 4-GiB selector (12).
+- Reads BAR0's assigned base and checks whether the closest bridge's
+  prefetchable window covers the current BAR0 range.
+- Does not access NVIDIA private VSEC registers.
+- Does not disconnect, disable, or remove USB-C/UCSI functions.
+- Does not write PCI configuration space in this initial Clover compatibility
+  stage. If the RX 570 is not already at a verified 4-GiB BAR0 allocation,
+  it fails closed and skips Windows chain-loading.
+
+The last point is deliberate. The Linux test proved that the RX 570 can run
+with a 4-GiB BAR0, but a Clover-launched UEFI application must also reserve
+the host MMIO range and ensure Windows receives consistent PCI bridge/ACPI
+resource descriptions. Simply changing the ReBAR selector or bridge registers
+after Clover has enumerated PCI devices is not sufficient evidence that the
+Windows handoff is safe. This branch does not yet perform that resource
+reallocation.
 
 ## Build
 
-Push this repository to GitHub and run **Actions → Build UEFI PCI resource audit**. The workflow builds with EDK II and publishes `GeForceBar1Uefi.efi` as an artifact.
+Push to this branch and run **Actions → Build Clover AMD RX 570 UEFI application**.
+The workflow builds `GeForceBar1Uefi.efi` with EDK II and publishes it as an
+Actions artifact.
 
-## Test without changing boot configuration
+## Test
 
 1. Download the Actions artifact.
-2. Copy `GeForceBar1Uefi.efi` to a FAT32 USB drive.
-3. Boot the built-in UEFI shell (or a trusted UEFI shell from USB).
-4. Run `fs0:\GeForceBar1Uefi.efi` (adjust the filesystem mapping as needed).
-5. Save the complete output.
+2. Place `GeForceBar1Uefi.efi` on a FAT32 volume visible to Clover.
+3. Launch it from Clover's UEFI Shell or Clover's application/file browser.
+4. Save the complete preflight output and log.
 
-note this project require your system already having above 4g decoding be on and working 
+Do not run the NVIDIA branch's fixed-address transaction on this machine.
 
-if you need more than 8gb bar1 sorry you will have to change the id in the source to a higher value
+## Upstream references
 
-## Acknowledgements
-
-This project was developed through independent implementation and hardware experimentation.
-
-Its development was informed by the following projects and research:
-
-- [geforce-bar1-resize](https://github.com/noon-at-cgn/geforce-bar1-resize) — BAR1 resizing techniques and NVIDIA framebuffer-size override research.
-- [Linux kernel](https://github.com/torvalds/linux) — PCI resource allocation and BAR management behavior.
-- [nv-uefi-unlocker](https://github.com/physicsdolphin/nv-uefi-unlocker) — UEFI-based NVIDIA hardware experimentation.
-- [TianoCore EDK II](https://github.com/tianocore/edk2) — Used the UEFI development platform 
-
-These projects are acknowledged as technical references and inspiration. This project does not claim ownership of their work or imply endorsement by their authors.
-
-still if any of the above wish it off the internet send me a git issue because i never read my emails i will comply because it's too much of a bother 
+- [TianoCore EDK II](https://github.com/tianocore/edk2)
+- [Linux PCI resource allocation](https://github.com/torvalds/linux)
+- [Original GeForce BAR1 research](https://github.com/noon-at-cgn/geforce-bar1-resize)
