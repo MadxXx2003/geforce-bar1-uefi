@@ -675,6 +675,19 @@ Write32(EFI_PCI_IO_PROTOCOL *PciIo, UINTN Offset, UINT32 Value)
   return Status;
 }
 
+
+STATIC
+EFI_STATUS
+Write16(EFI_PCI_IO_PROTOCOL *PciIo, UINTN Offset, UINT16 Value)
+{
+  EFI_STATUS Status;
+  if (PciIo == NULL) return EFI_INVALID_PARAMETER;
+  Bar1LogPciWrite((UINT32)Offset, Value, 16, TRUE, EFI_SUCCESS);
+  Status = PciIo->Pci.Write(PciIo, EfiPciIoWidthUint16, Offset, 1, &Value);
+  Bar1LogPciWrite((UINT32)Offset, Value, 16, FALSE, Status);
+  return Status;
+}
+
 STATIC
 EFI_STATUS
 CheckTargetMemoryMap(VOID)
@@ -739,10 +752,6 @@ CheckTargetMemoryMap(VOID)
   Bar1LogPrint(L"UEFI memory-map guard PASS: no descriptor overlaps either target BAR.\n");
   return EFI_SUCCESS;
 }
-
-STATIC
-EFI_STATUS
-RunAmdRx570Transaction(IN EFI_HANDLE ImageHandle)
 
 STATIC
 EFI_STATUS
@@ -937,13 +946,11 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
     UINT32 OldBar0Low, OldBar0High, OldBar2Low, OldBar2High;
     UINT32 OldRebarCtrl, NewRebarCtrl, Verify;
     UINT32 BridgeId;
-    BOOLEAN WritesStarted;
     EFI_STATUS TxStatus;
     EFI_STATUS RollbackStatus;
 
     Gpu = Records[GpuIndex].PciIo;
     Bridge = (BridgeIndex == MAX_UINTN) ? NULL : Records[BridgeIndex].PciIo;
-    WritesStarted = FALSE;
     TxStatus = EFI_UNSUPPORTED;
 
     if (Bridge == NULL ||
@@ -1016,10 +1023,8 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
 
     // Disable only the RX 570's memory decoding. Preserve I/O decode and
     // every other command bit. The upstream bridge remains enabled.
-    WritesStarted = TRUE;
-    TxStatus = Write32(Gpu, PCI_CFG_STATUS_COMMAND,
-                       (GpuCmdStatus & 0xFFFF0000U) |
-                       ((GpuCmdStatus & 0xFFFFU) & ~0x0002U));
+    TxStatus = Write16(Gpu, PCI_CFG_COMMAND,
+                       (UINT16)(GpuCmdStatus & 0xFFFFU) & (UINT16)~0x0002U);
     if (EFI_ERROR(TxStatus)) goto Rollback;
     TxStatus = Read32(Gpu, PCI_CFG_STATUS_COMMAND, &Verify);
     if (EFI_ERROR(TxStatus) || (Verify & 0x0002U) != 0) {
@@ -1092,7 +1097,7 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
 
     // Restore the original GPU command register exactly, including status
     // bits via the standard config-write semantics used by this platform.
-    TxStatus = Write32(Gpu, PCI_CFG_STATUS_COMMAND, GpuCmdStatus);
+    TxStatus = Write16(Gpu, PCI_CFG_COMMAND, (UINT16)GpuCmdStatus);
     if (EFI_ERROR(TxStatus)) goto Rollback;
     if (EFI_ERROR(Read32(Gpu, PCI_CFG_STATUS_COMMAND, &Verify)) ||
         (Verify & 0xFFFFU) != (GpuCmdStatus & 0xFFFFU)) {
@@ -1109,9 +1114,8 @@ Rollback:
     Bar1LogPrint(L"TRANSACTION FAILURE: %r; attempting register rollback.\n", TxStatus);
     RollbackStatus = EFI_SUCCESS;
     // Keep GPU memory decoding disabled during restoration.
-    if (EFI_ERROR(Write32(Gpu, PCI_CFG_STATUS_COMMAND,
-          (GpuCmdStatus & 0xFFFF0000U) |
-          ((GpuCmdStatus & 0xFFFFU) & ~0x0002U)))) RollbackStatus = EFI_DEVICE_ERROR;
+    if (EFI_ERROR(Write16(Gpu, PCI_CFG_COMMAND,
+          (UINT16)(GpuCmdStatus & 0xFFFFU) & (UINT16)~0x0002U))) RollbackStatus = EFI_DEVICE_ERROR;
     // Restore old size before restoring the old, smaller BAR0 address.
     if (EFI_ERROR(Write32(Gpu, RebarOffset + 4, OldRebarCtrl))) RollbackStatus = EFI_DEVICE_ERROR;
     if (EFI_ERROR(Write32(Gpu, PCI_CFG_BAR0 + 4, OldBar0High))) RollbackStatus = EFI_DEVICE_ERROR;
@@ -1122,7 +1126,7 @@ Rollback:
     if (EFI_ERROR(Write32(Bridge, PCI_CFG_PREF_BASE_UPPER, OldPrefBaseHi))) RollbackStatus = EFI_DEVICE_ERROR;
     if (EFI_ERROR(Write32(Bridge, PCI_CFG_PREF_LIMIT_UPPER, OldPrefLimitHi))) RollbackStatus = EFI_DEVICE_ERROR;
     if (EFI_ERROR(Write32(Bridge, PCI_CFG_PREF_WINDOW, OldPref))) RollbackStatus = EFI_DEVICE_ERROR;
-    if (EFI_ERROR(Write32(Gpu, PCI_CFG_STATUS_COMMAND, GpuCmdStatus))) RollbackStatus = EFI_DEVICE_ERROR;
+    if (EFI_ERROR(Write16(Gpu, PCI_CFG_COMMAND, (UINT16)GpuCmdStatus))) RollbackStatus = EFI_DEVICE_ERROR;
     Bar1LogPrint(L"ROLLBACK %s\n", EFI_ERROR(RollbackStatus) ? L"FAILED - do not continue boot" : L"completed");
     Status = EFI_ERROR(RollbackStatus) ? EFI_ABORTED : TxStatus;
   }
