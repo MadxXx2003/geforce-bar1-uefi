@@ -18,6 +18,10 @@ on:
       - 'README.md'
       - '.github/workflows/build.yml'
 
+concurrency:
+  group: amd-rx570-uefi-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
