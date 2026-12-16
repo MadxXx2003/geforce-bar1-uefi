@@ -570,8 +570,10 @@ FindRebarBar0(
       // Number of entries is in Control(0)[7:5]; BAR index is in
       // each control register [2:0]. Capability register [31:4]
       // is the supported-size bitmap (bit 12 means 4 GiB).
-      Count = (Ctrl >> 5) & 0x7;
-      if (Count == 0 || Count > 6) return EFI_COMPROMISED_DATA;
+      // PCIe r6.0 ReBAR Control[7:5] encodes NBAR minus one.
+      // A zero field therefore means one resizable BAR entry, not zero.
+      Count = ((Ctrl >> 5) & 0x7) + 1;
+      if (Count > 6) return EFI_COMPROMISED_DATA;
 
       Bar1LogPrint(L"  ReBAR capability has %u BAR entries\\n", Count);
       for (Entry = 0; Entry < Count; Entry++) {
