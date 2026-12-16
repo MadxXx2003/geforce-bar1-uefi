@@ -20,7 +20,7 @@
 #include <Guid/Acpi.h>
 #include <IndustryStandard/Acpi20.h>
 #include <Library/UefiBootServicesTableLib.h>
-#include <Library/BaseLib.h>
+#include <Library/BaseMemoryLib.h>
 #include <Library/UefiLib.h>
 #include <Library/MemoryAllocationLib.h>
 
