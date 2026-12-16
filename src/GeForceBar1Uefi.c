@@ -40,15 +40,15 @@ UefiMain(
 
   Status = RunAmdRx570Transaction(ImageHandle);
   if (EFI_ERROR(Status)) {
-    Print(L"AMD PCI resource preflight failed: %r\n", Status);
-    Print(L"Windows chain-loading is intentionally skipped.\n");
-    Bar1LogStatus(L"AMD RX 570 preflight failed", Status);
+    Bar1LogPrint(L"AMD PCI remap transaction failed: %r\n", Status);
+    Bar1LogPrint(L"Windows chain-loading is intentionally skipped.\n");
+    Bar1LogStatus(L"AMD RX 570 transaction failed", Status);
     Bar1LogClose();
     return Status;
   }
 
-  Print(L"AMD PCI resource preflight passed; chain-loading Windows.\n");
-  Bar1LogEvent(L"AMD PCI resource preflight passed");
+  Bar1LogPrint(L"AMD PCI remap transaction passed; chain-loading Windows.\n");
+  Bar1LogEvent(L"AMD PCI remap transaction passed");
   Status = BootWindows(ImageHandle);
   Bar1LogStatus(L"BootWindows returned", Status);
   Bar1LogClose();
