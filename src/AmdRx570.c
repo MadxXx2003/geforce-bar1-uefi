@@ -942,6 +942,7 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
     if (EFI_ERROR(Read32(Bridge, PCI_CFG_VENDOR_DEVICE, &BridgeId)) ||
         EFI_ERROR(Read32(Gpu, PCI_CFG_STATUS_COMMAND, &GpuCmdStatus)) ||
         EFI_ERROR(Read32(Bridge, PCI_CFG_STATUS_COMMAND, &BridgeCmdStatus)) ||
+        EFI_ERROR(Read32(Bridge, PCI_CFG_BUS_NUMBERS, &BridgeBuses)) ||
         EFI_ERROR(Read32(Bridge, PCI_CFG_PREF_WINDOW, &OldPref)) ||
         EFI_ERROR(Read32(Bridge, PCI_CFG_PREF_BASE_UPPER, &OldPrefBaseHi)) ||
         EFI_ERROR(Read32(Bridge, PCI_CFG_PREF_LIMIT_UPPER, &OldPrefLimitHi)) ||
@@ -957,7 +958,8 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
     if ((UINT16)BridgeId != 0x340E || (UINT16)(BridgeId >> 16) != 0x8086 ||
         (BridgeBuses & 0x00FFFFFFU) != 0x00040400U ||
         (GpuCmdStatus & 0x0002) == 0 || (BridgeCmdStatus & 0x0002) == 0) {
-      Bar1LogPrint(L"ABORT: bridge identity or memory-decode state changed since preflight.\n");
+      Bar1LogPrint(L"ABORT: bridge identity/bus or memory-decode mismatch (id=%08x buses=%08x gpuCmd=%04x bridgeCmd=%04x).\n",
+            BridgeId, BridgeBuses, (UINT16)GpuCmdStatus, (UINT16)BridgeCmdStatus);
       Status = EFI_UNSUPPORTED;
       goto Exit;
     }
