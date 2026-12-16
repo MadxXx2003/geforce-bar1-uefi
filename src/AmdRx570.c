@@ -6,10 +6,10 @@
   launched by Clover, which supplies the UEFI environment. Do not assume
   native DXE GCD services are present.
 
-  This first AMD implementation is deliberately fail-closed: it discovers
-  the RX 570, its standard PCIe Resizable BAR capability and the closest
-  upstream PCI bridge, but does not change PCI configuration space unless a
-  future implementation can reserve and publish a safe resource aperture.
+  This machine-specific path performs only the minimum target discovery,
+  validation and transaction work for RX 570 04:00.0 and upstream bridge
+  00:07.0. Verbose platform-wide PCI, root-bridge and ACPI diagnostics are
+  intentionally excluded from the runtime path.
 **/
 #include <Uefi.h>
 #include <Protocol/PciIo.h>
