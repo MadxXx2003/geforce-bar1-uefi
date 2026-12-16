@@ -17,6 +17,7 @@
 #include <Protocol/PciHostBridgeResourceAllocation.h>
 #include <Protocol/AcpiTable.h>
 #include <Protocol/GraphicsOutput.h>
+#include "AmdGop.h"
 #include <Guid/Acpi.h>
 #include <IndustryStandard/Acpi20.h>
 #include <Library/UefiBootServicesTableLib.h>
@@ -609,52 +610,6 @@ FindRebarBar0(
   return EFI_NOT_FOUND;
 }
 
-STATIC
-BOOLEAN
-BridgeCoversRange(
-  EFI_PCI_IO_PROTOCOL *Bridge,
-  UINT64 Base,
-  UINT64 Length
-  )
-{
-  UINT32 Pref;
-  UINT32 BaseUpper;
-  UINT32 LimitUpper;
-  UINT64 WindowBase;
-  UINT64 WindowLimit;
-  UINT64 End;
-  UINT64 BaseField;
-  UINT64 LimitField;
-
-  if (Length == 0 || Base > MAX_UINT64 - (Length - 1)) return FALSE;
-  End = Base + Length - 1;
-
-  if (EFI_ERROR(Read32(Bridge, PCI_CFG_PREF_WINDOW, &Pref)) ||
-      EFI_ERROR(Read32(Bridge, PCI_CFG_PREF_BASE_UPPER, &BaseUpper)) ||
-      EFI_ERROR(Read32(Bridge, PCI_CFG_PREF_LIMIT_UPPER, &LimitUpper))) {
-    return FALSE;
-  }
-
-  // Type-1 prefetchable base/limit use 1-MiB granularity. The upper
-  // dwords extend the window when the type bits select 64-bit addressing.
-  if (((Pref >> 16) & 0x1) != (Pref & 0x1)) return FALSE;
-  if ((Pref & 0x00010001) == 0x00000000) {
-    // 32-bit prefetchable window.
-    WindowBase = (UINT64)(Pref & 0xFFF0) << 16;
-    WindowLimit = ((UINT64)((Pref >> 16) & 0xFFF0) << 16) | 0xFFFFF;
-  } else {
-    WindowBase = ((UINT64)BaseUpper << 32) |
-                 ((UINT64)(Pref & 0xFFF0) << 16);
-    WindowLimit = ((UINT64)LimitUpper << 32) |
-                  ((UINT64)((Pref >> 16) & 0xFFF0) << 16) | 0xFFFFF;
-  }
-
-  BaseField = WindowBase;
-  LimitField = WindowLimit;
-  return (Base >= BaseField && End <= LimitField);
-}
-
-
 #define AMD_TARGET_BAR0_BASE       0x0000000300000000ULL
 #define AMD_TARGET_BAR0_SIZE       0x0000000100000000ULL
 #define AMD_TARGET_BAR2_BASE       0x0000000400000000ULL
@@ -798,6 +753,14 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
   BestSecondary = 0;
 
   Bar1LogPrint(L"\n=== AMD RX 570 / CLOVER PCIe ReBAR PREFLIGHT ===\n");
+  SetMem(&GopSnapshot, sizeof(GopSnapshot), 0);
+  Status = CaptureAmdGop(ImageHandle, &GopSnapshot);
+  Bar1LogStatus(L"GOP pre-remap capture", Status);
+  if (EFI_ERROR(Status) || !GopSnapshot.Valid) {
+    Bar1LogPrint(L"ABORT: could not capture the RX 570's active GOP framebuffer before BAR relocation.\n");
+    return EFI_ERROR(Status) ? Status : EFI_NOT_FOUND;
+  }
+
   Bar1LogPrint(L"Platform: legacy-BIOS Dell Precision T7500 booted through Clover.\n");
   Bar1LogPrint(L"No NVIDIA VSEC, USB-C or UCSI operations are used on this path.\n");
 
@@ -949,6 +912,7 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
     UINT32 BridgeId;
     UINT32 BridgeBuses;
     EFI_STATUS TxStatus;
+  AMD_GOP_SNAPSHOT GopSnapshot;
     EFI_STATUS RollbackStatus;
 
     Gpu = Records[GpuIndex].PciIo;
@@ -1112,6 +1076,10 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
       TxStatus = EFI_DEVICE_ERROR; goto Rollback;
     }
 
+    TxStatus = RelocateAmdGopFramebuffer(ImageHandle, &GopSnapshot);
+    Bar1LogStatus(L"GOP framebuffer relocation and BLT verification", TxStatus);
+    if (EFI_ERROR(TxStatus)) goto Rollback;
+
     Bar1LogPrint(L"TRANSACTION PASS: RX 570 BAR0=4GiB at 0x%016Lx, BAR2 at 0x%016Lx; only 00:07.0 window changed.\n",
           AMD_TARGET_BAR0_BASE, AMD_TARGET_BAR2_BASE);
     Bar1LogPrint(L"WARNING: Clover/Windows ACPI resource descriptions have not been rewritten; validate Windows enumeration before normal use.\n");
@@ -1135,6 +1103,7 @@ Rollback:
     if (EFI_ERROR(Write32(Bridge, PCI_CFG_PREF_LIMIT_UPPER, OldPrefLimitHi))) RollbackStatus = EFI_DEVICE_ERROR;
     if (EFI_ERROR(Write32(Bridge, PCI_CFG_PREF_WINDOW, OldPref))) RollbackStatus = EFI_DEVICE_ERROR;
     if (EFI_ERROR(Write16(Gpu, PCI_CFG_COMMAND, (UINT16)GpuCmdStatus))) RollbackStatus = EFI_DEVICE_ERROR;
+    RestoreAmdGopFramebuffer(ImageHandle, &GopSnapshot);
     Bar1LogPrint(L"ROLLBACK %s\n", EFI_ERROR(RollbackStatus) ? L"FAILED - do not continue boot" : L"completed");
     Status = EFI_ERROR(RollbackStatus) ? EFI_ABORTED : TxStatus;
   }
