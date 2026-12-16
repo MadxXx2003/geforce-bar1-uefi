@@ -955,7 +955,9 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
       Status = EFI_DEVICE_ERROR;
       goto Exit;
     }
-    if ((UINT16)BridgeId != 0x340E || (UINT16)(BridgeId >> 16) != 0x8086 ||
+    // PCI_VENDOR_ID is the low halfword; PCI_DEVICE_ID is the high halfword.
+    // Read32(0x00) therefore returns 0x340E8086 for Intel 8086:340E.
+    if ((UINT16)BridgeId != 0x8086 || (UINT16)(BridgeId >> 16) != 0x340E ||
         (BridgeBuses & 0x00FFFFFFU) != 0x00040400U ||
         (GpuCmdStatus & 0x0002) == 0 || (BridgeCmdStatus & 0x0002) == 0) {
       Bar1LogPrint(L"ABORT: bridge identity/bus or memory-decode mismatch (id=%08x buses=%08x gpuCmd=%04x bridgeCmd=%04x).\n",
