@@ -22,17 +22,26 @@ The AMD path is intentionally separate from the NVIDIA Turing implementation:
   prefetchable window covers the current BAR0 range.
 - Does not access NVIDIA private VSEC registers.
 - Does not disconnect, disable, or remove USB-C/UCSI functions.
-- Does not write PCI configuration space in this initial Clover compatibility
-  stage. If the RX 570 is not already at a verified 4-GiB BAR0 allocation,
-  it fails closed and skips Windows chain-loading.
+- Performs a narrowly scoped, reversible PCI transaction only when the
+  discovered topology and original register values exactly match the captured
+  T7500 baseline: GPU 04:00.0 and upstream bridge 00:07.0.
+- Checks the UEFI memory map for collisions with the target BAR apertures.
+- Disables only GPU memory decoding, selects 4-GiB BAR0, assigns BAR0/BAR2,
+  programs only 00:07.0's 64-bit prefetchable window, verifies readback,
+  then restores the original GPU command register.
+- Attempts register rollback on any transaction failure. Logging switches to
+  file-only before moving BAR0 because the active GOP framebuffer is backed
+  by that BAR.
+- Does not modify ACPI tables, other root bridges, the HDMI-audio function,
+  or unrelated PCI devices.
 
-The last point is deliberate. The Linux test proved that the RX 570 can run
-with a 4-GiB BAR0, but a Clover-launched UEFI application must also reserve
-the host MMIO range and ensure Windows receives consistent PCI bridge/ACPI
-resource descriptions. Simply changing the ReBAR selector or bridge registers
-after Clover has enumerated PCI devices is not sufficient evidence that the
-Windows handoff is safe. This branch does not yet perform that resource
-reallocation.
+This is an experimental firmware-level remap, not a guarantee that Clover's
+root-bridge resource view or Windows ACPI _CRS descriptions agree with the
+new aperture. The EFI memory-map collision check does not reserve a host-bridge
+MMIO aperture. If Windows does not enumerate the card or reports a resource
+conflict, capture bar1-log.txt and return to the ACPI/root-bridge resource
+handoff. Do not treat a successful PCI config readback as proof that Windows
+accepted the new resource map.
 
 ## Build
 
