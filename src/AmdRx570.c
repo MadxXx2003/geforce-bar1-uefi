@@ -82,6 +82,8 @@ FindRebarBar0(
   UINT32 Header;
   UINT32 Cap;
   UINT32 Ctrl;
+  UINTN Count;
+  UINTN Entry;
   UINTN Guard;
 
   if (Capability == NULL || Control == NULL || CapabilityOffset == NULL) {
@@ -101,28 +103,30 @@ FindRebarBar0(
           EFI_ERROR(Read32(PciIo, Offset + 8, &Ctrl))) {
         return EFI_DEVICE_ERROR;
       }
-      if ((Cap & REBAR_BAR_INDEX_MASK) == 0) {
-        *Capability = Cap;
-        *Control = Ctrl;
-        *CapabilityOffset = Offset;
-        return EFI_SUCCESS;
-      }
-      // ReBAR entries are 8 bytes each. The capability's number-of-BARs
-      // field is shared by the structure; inspect subsequent entries.
-      {
-        UINTN Count = ((Cap >> 5) & 0x7) + 1;
-        UINTN Entry;
-        for (Entry = 1; Entry < Count; Entry++) {
+
+      // Number of entries is in Control(0)[7:5]; BAR index is in
+      // each control register [2:0]. Capability register [31:4]
+      // is the supported-size bitmap (bit 12 means 4 GiB).
+      Count = (Ctrl >> 5) & 0x7;
+      if (Count == 0 || Count > 6) return EFI_COMPROMISED_DATA;
+
+      for (Entry = 0; Entry < Count; Entry++) {
+        if (Entry == 0) {
+          if (EFI_ERROR(Read32(PciIo, Offset + 4, &Cap)) ||
+              EFI_ERROR(Read32(PciIo, Offset + 8, &Ctrl))) {
+            return EFI_DEVICE_ERROR;
+          }
+        } else {
           if (EFI_ERROR(Read32(PciIo, Offset + 4 + Entry * 8, &Cap)) ||
               EFI_ERROR(Read32(PciIo, Offset + 8 + Entry * 8, &Ctrl))) {
             return EFI_DEVICE_ERROR;
           }
-          if ((Cap & REBAR_BAR_INDEX_MASK) == 0) {
-            *Capability = Cap;
-            *Control = Ctrl;
-            *CapabilityOffset = Offset + Entry * 8;
-            return EFI_SUCCESS;
-          }
+        }
+        if ((Ctrl & REBAR_BAR_INDEX_MASK) == 0) {
+          *Capability = Cap;
+          *Control = Ctrl;
+          *CapabilityOffset = Offset + 4 + Entry * 8;
+          return EFI_SUCCESS;
         }
       }
       return EFI_NOT_FOUND;
@@ -307,7 +311,7 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
     goto Exit;
   }
 
-  Supported = (Cap >> 8);
+  Supported = (Cap >> 4);
   CurrentSize = (Ctrl >> REBAR_SIZE_SHIFT) & REBAR_SIZE_MASK;
   Print(L"ReBAR BAR0 capability offset: 0x%03x\n", RebarOffset);
   Print(L"BAR0 supported-size bitmap: 0x%06x\n", Supported);
