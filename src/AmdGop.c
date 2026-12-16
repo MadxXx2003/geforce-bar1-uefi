@@ -127,7 +127,8 @@ FindBoundVideoDriver(
   }
 
   for (I = 0; I < InfoCount; ++I) {
-    if ((Info[I].Attributes & EFI_OPEN_PROTOCOL_BY_DRIVER) == 0) continue;
+    if ((Info[I].Attributes & EFI_OPEN_PROTOCOL_BY_DRIVER) == 0 ||
+        Info[I].ControllerHandle != Controller) continue;
     for (J = 0; J < BindingCount; ++J) {
       Binding = NULL;
       Status = gBS->OpenProtocol(BindingHandles[J], &gEfiDriverBindingProtocolGuid,
@@ -184,6 +185,7 @@ DisconnectAmdGopDriver(
   EFI_HANDLE OldHandle;
   EFI_GRAPHICS_OUTPUT_PROTOCOL *OldGop;
   BOOLEAN ContextReady;
+  BOOLEAN GopPresent;
 
   if (Context == NULL || Controller == NULL) return EFI_INVALID_PARAMETER;
   ContextReady = (Context->Binding != NULL &&
@@ -221,11 +223,16 @@ DisconnectAmdGopDriver(
     return EFI_SUCCESS;
   }
   if (EFI_ERROR(Status) && Status != EFI_NOT_FOUND) return Status;
-  if (!EFI_ERROR(Status)) CloseAmdGop(Agent, OldHandle);
+  GopPresent = !EFI_ERROR(Status);
+  if (GopPresent) CloseAmdGop(Agent, OldHandle);
 
   Bar1LogEvent(L"AMD GOP: disconnecting Clover video driver; its Stop() removes the GOP child");
   Status = gBS->DisconnectController(Controller, Context->DriverImageHandle, NULL);
   Bar1LogStatus(L"AMD GOP: DisconnectController", Status);
+  if (Status == EFI_NOT_FOUND && !GopPresent) {
+    Context->Disconnected = TRUE;
+    return EFI_SUCCESS;
+  }
   if (EFI_ERROR(Status)) return Status;
   Context->Disconnected = TRUE;
 
