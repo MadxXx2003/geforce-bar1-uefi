@@ -733,7 +733,8 @@ CheckTargetMemoryMap(VOID)
   for (Offset = 0; Offset + DescSize <= MapSize; Offset += DescSize) {
     Desc = (EFI_MEMORY_DESCRIPTOR *)((UINT8 *)Map + Offset);
     if (Desc->NumberOfPages == 0 ||
-        Desc->PhysicalStart > MAX_UINT64 - (Desc->NumberOfPages * EFI_PAGE_SIZE - 1)) {
+        Desc->NumberOfPages > (MAX_UINT64 / EFI_PAGE_SIZE) ||
+        Desc->PhysicalStart > MAX_UINT64 - ((UINT64)Desc->NumberOfPages * EFI_PAGE_SIZE - 1)) {
       continue;
     }
     DescStart = Desc->PhysicalStart;
@@ -1000,7 +1001,9 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
       Status = EFI_COMPROMISED_DATA;
       goto Exit;
     }
-    if ((OldPref & 0x00010001U) != 0x00010001U &&
+    if (CurrentSize != 8 || BarBase != 0x00000000E0000000ULL ||
+        Bar2Base != 0x00000000F0000000ULL || BarSize != 0x10000000ULL ||
+        (OldPref & 0x00010001U) != 0x00010001U &&
         (OldPref & 0x00010001U) != 0x00000000U) {
       Bar1LogPrint(L"ABORT: unexpected prefetch-window address type.\n");
       Status = EFI_UNSUPPORTED;
@@ -1020,6 +1023,10 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
     Bar1LogPrint(L"TARGET: BAR0=0x%016Lx/4GiB BAR2=0x%016Lx/2MiB pref-window-low=%08x upper=%u:%u\n",
           AMD_TARGET_BAR0_BASE, AMD_TARGET_BAR2_BASE, AMD_TARGET_PREF_LOW,
           AMD_TARGET_PREF_BASE_HI, AMD_TARGET_PREF_LIMIT_HI);
+
+    // The old GOP framebuffer is backed by BAR0. Stop using console output
+    // before moving it; all remaining diagnostics go to bar1-log.txt.
+    Bar1LogDisableConsole();
 
     // Disable only the RX 570's memory decoding. Preserve I/O decode and
     // every other command bit. The upstream bridge remains enabled.
