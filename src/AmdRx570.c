@@ -659,11 +659,11 @@ VerifyConfig32(
   Actual = 0;
   Status = Read32(PciIo, Offset, &Actual);
   if (EFI_ERROR(Status)) {
-    Bar1LogPrint(L"VERIFY FAIL: %s offset=0x%03x read=%r expected=%08x mask=%08x\\n",
+    Bar1LogPrint(L"VERIFY FAIL: %s offset=0x%03x read=%r expected=%08x mask=%08x\n",
           Label, Offset, Status, Expected, Mask);
     return Status;
   }
-  Bar1LogPrint(L"VERIFY %s offset=0x%03x actual=%08x expected=%08x mask=%08x %s\\n",
+  Bar1LogPrint(L"VERIFY %s offset=0x%03x actual=%08x expected=%08x mask=%08x %s\n",
         Label, Offset, Actual, Expected, Mask,
         ((Actual & Mask) == (Expected & Mask)) ? L"PASS" : L"MISMATCH");
   return ((Actual & Mask) == (Expected & Mask)) ? EFI_SUCCESS : EFI_DEVICE_ERROR;
@@ -1065,7 +1065,7 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
 
     // Verify each field separately and log the observed value. This identifies
     // the exact register that a firmware/bridge silently rejects or masks.
-    Bar1LogPrint(L"VERIFY PHASE: checking ReBAR and GPU BAR assignments.\\n");
+    Bar1LogPrint(L"VERIFY PHASE: checking ReBAR and GPU BAR assignments.\n");
     TxStatus = VerifyConfig32(L"GPU ReBAR control", Gpu, RebarOffset + 4,
                               (REBAR_SIZE_MASK << REBAR_SIZE_SHIFT),
                               (REBAR_4G_SIZE_INDEX << REBAR_SIZE_SHIFT));
@@ -1085,7 +1085,7 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
                               (UINT32)(AMD_TARGET_BAR2_BASE >> 32));
     if (EFI_ERROR(TxStatus)) goto Rollback;
 
-    Bar1LogPrint(L"VERIFY PHASE: checking 00:07.0 prefetch window.\\n");
+    Bar1LogPrint(L"VERIFY PHASE: checking 00:07.0 prefetch window.\n");
     TxStatus = VerifyConfig32(L"bridge prefetch low", Bridge, PCI_CFG_PREF_WINDOW,
                               0xFFFFFFFFU, AMD_TARGET_PREF_LOW);
     if (EFI_ERROR(TxStatus)) goto Rollback;
