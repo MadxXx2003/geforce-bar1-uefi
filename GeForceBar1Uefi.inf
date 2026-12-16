@@ -14,8 +14,6 @@
 
 [Sources]
   src/GeForceBar1Uefi.c
-  src/Bar1Resize.c
-  src/GopDiagnostics.c
   src/Bar1Log.c
   src/WindowsBoot.c
   src/AmdRx570.c
@@ -28,7 +26,6 @@
   UefiBootServicesTableLib
   UefiLib
   MemoryAllocationLib
-  DxeServicesTableLib
   DevicePathLib
   PrintLib
 
