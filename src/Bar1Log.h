@@ -14,6 +14,10 @@ Bar1LogPrint(IN CONST CHAR16 *Format, ...);
 
 VOID
 EFIAPI
+Bar1LogDisableConsole(VOID);
+
+VOID
+EFIAPI
 Bar1LogEvent(IN CONST CHAR16 *Message);
 
 VOID
