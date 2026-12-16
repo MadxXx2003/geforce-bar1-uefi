@@ -138,9 +138,14 @@ FindBoundVideoDriver(
           Binding->ImageHandle != NULL && Binding->Start != NULL &&
           Binding->Stop != NULL) {
         ++Matches;
-        Context->BindingHandle = BindingHandles[J];
-        Context->Binding = Binding;
-        Context->DriverImageHandle = Binding->ImageHandle;
+        if (Matches == 1) {
+          Context->BindingHandle = BindingHandles[J];
+          Context->Binding = Binding;
+          Context->DriverImageHandle = Binding->ImageHandle;
+        } else {
+          gBS->CloseProtocol(BindingHandles[J], &gEfiDriverBindingProtocolGuid,
+                             Agent, NULL);
+        }
       } else {
         gBS->CloseProtocol(BindingHandles[J], &gEfiDriverBindingProtocolGuid,
                            Agent, NULL);
@@ -194,7 +199,7 @@ DisconnectAmdGopDriver(
       CloseAmdGop(Agent, OldHandle);
       return EFI_COMPROMISED_DATA;
     }
-    Bar1LogPrint(L"AMD GOP: current Clover instance=%p mode=%u framebuffer=0x%016Lx size=0x%Lx\\n",
+    Bar1LogPrint(L"AMD GOP: current Clover instance=%p mode=%u framebuffer=0x%016Lx size=0x%Lx\n",
                  OldHandle, OldGop->Mode->Mode,
                  OldGop->Mode->FrameBufferBase,
                  (UINT64)OldGop->Mode->FrameBufferSize);
@@ -227,7 +232,7 @@ DisconnectAmdGopDriver(
   Status = OpenAmdGop(Agent, &OldHandle, &OldGop);
   if (!EFI_ERROR(Status)) {
     CloseAmdGop(Agent, OldHandle);
-    Bar1LogPrint(L"AMD GOP: GOP child remains after successful disconnect\\n");
+    Bar1LogPrint(L"AMD GOP: GOP child remains after successful disconnect\n");
     return EFI_DEVICE_ERROR;
   }
   if (Status != EFI_NOT_FOUND) return Status;
