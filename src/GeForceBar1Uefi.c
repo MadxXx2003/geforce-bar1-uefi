@@ -37,11 +37,11 @@ UefiMain(
 
   Status = RunAmdRx570Transaction(ImageHandle);
   if (EFI_ERROR(Status)) {
-    Bar1LogPrint(L"AMD PCI remap transaction failed: %r\\n", Status);
-    Bar1LogPrint(L"Windows chain-loading is disabled; returning to Clover.\\n");
+    Bar1LogPrint(L"AMD PCI remap transaction failed: %r\n", Status);
+    Bar1LogPrint(L"Windows chain-loading is disabled; returning to Clover.\n");
     Bar1LogStatus(L"AMD RX 570 transaction failed", Status);
   } else {
-    Bar1LogPrint(L"AMD PCI remap transaction passed. Windows chain-loading is disabled; returning to Clover.\\n");
+    Bar1LogPrint(L"AMD PCI remap transaction passed. Windows chain-loading is disabled; returning to Clover.\n");
     Bar1LogEvent(L"AMD PCI remap transaction passed; Windows chain-loading disabled");
   }
 
