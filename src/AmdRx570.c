@@ -20,6 +20,7 @@
 #include <Guid/Acpi.h>
 #include <IndustryStandard/Acpi20.h>
 #include <Library/UefiBootServicesTableLib.h>
+#include <Library/BaseLib.h>
 #include <Library/UefiLib.h>
 #include <Library/MemoryAllocationLib.h>
 
@@ -117,6 +118,48 @@ DumpResourceBytes(IN CONST CHAR16 *Label, IN VOID *Resources)
     }
   }
   Print(L"\n  no EndTag within %u bytes; output truncated\n", DIAG_RESOURCE_MAX);
+}
+
+STATIC
+VOID
+DumpGpuPcieLink(IN EFI_PCI_IO_PROTOCOL *PciIo)
+{
+  UINT32 Value;
+  UINTN Pointer;
+  UINTN Guard;
+  UINT8 Id;
+  UINT8 Next;
+  UINT32 LinkCapability;
+  UINT32 LinkControlStatus;
+  UINT32 CommandStatus;
+
+  if (EFI_ERROR(Read32(PciIo, PCI_CFG_STATUS_COMMAND, &CommandStatus)) ||
+      (((CommandStatus >> 16) & 0x10) == 0)) {
+    Print(L"  PCIe conventional capability list not advertised\n");
+    return;
+  }
+  if (EFI_ERROR(Read32(PciIo, PCI_CFG_CAP_PTR, &Value))) return;
+  Pointer = Value & 0xFF;
+  Guard = 0;
+  while (Pointer >= 0x40 && Pointer < 0x100 && Guard++ < 48) {
+    if (EFI_ERROR(Read32(PciIo, Pointer, &Value))) break;
+    Id = (UINT8)Value;
+    Next = (UINT8)(Value >> 8);
+    if (Id == 0x10) {
+      if (!EFI_ERROR(Read32(PciIo, Pointer + 0x0C, &LinkCapability)) &&
+          !EFI_ERROR(Read32(PciIo, Pointer + 0x10, &LinkControlStatus))) {
+        Print(L"  PCIe Link: maxSpeed=%u maxWidth=x%u currentSpeed=%u currentWidth=x%u rawCap=%08x rawCtlSta=%08x\n",
+              LinkCapability & 0xF, (LinkCapability >> 4) & 0x3F,
+              (LinkControlStatus >> 16) & 0xF,
+              (LinkControlStatus >> 20) & 0x3F,
+              LinkCapability, LinkControlStatus);
+      }
+      return;
+    }
+    if (Next == 0 || Next <= Pointer || (Next & 3) != 0) break;
+    Pointer = Next;
+  }
+  Print(L"  PCI Express conventional capability not found\n");
 }
 
 STATIC
@@ -254,6 +297,15 @@ DumpGopState(IN EFI_HANDLE ImageHandle)
     Print(L"  MaxMode=%u CurrentMode=%u FrameBufferBase=0x%016Lx FrameBufferSize=0x%Lx\n",
           Gop->Mode->MaxMode, Gop->Mode->Mode,
           Gop->Mode->FrameBufferBase, (UINT64)Gop->Mode->FrameBufferSize);
+    if (Gop->Mode->FrameBufferSize != 0 &&
+        Gop->Mode->FrameBufferBase <= MAX_UINT64 - (Gop->Mode->FrameBufferSize - 1)) {
+      UINT64 FbEnd;
+      FbEnd = Gop->Mode->FrameBufferBase + Gop->Mode->FrameBufferSize - 1;
+      Print(L"  FramebufferEnd=0x%016Lx overlapsTargetBAR0=%s overlapsTargetBAR2=%s\n",
+            FbEnd,
+            (Gop->Mode->FrameBufferBase <= 0x3FFFFFFFFULL && FbEnd >= 0x300000000ULL) ? L"YES" : L"NO",
+            (Gop->Mode->FrameBufferBase <= 0x4001FFFFFULL && FbEnd >= 0x400000000ULL) ? L"YES" : L"NO");
+    }
     if (Gop->Mode->Info != NULL) {
       Print(L"  Active=%ux%u stride=%u pixelFormat=%u version=%u infoSize=%u\n",
             Gop->Mode->Info->HorizontalResolution,
@@ -442,6 +494,7 @@ DumpPciInventoryAndBridgePath(
           Records[I].ClassRevision, Records[I].HeaderType,
           (UINT16)CommandStatus, (UINT16)(CommandStatus >> 16));
     if (I == GpuIndex) {
+      DumpGpuPcieLink(Records[I].PciIo);
       for (Bar = 0; Bar < 6; Bar++) {
         if (EFI_ERROR(Read32(Records[I].PciIo, PCI_CFG_BAR_FIRST + Bar * 4, &Value))) break;
         Print(L"  BAR%u low/raw=0x%08x", Bar, Value);
