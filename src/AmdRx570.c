@@ -744,6 +744,7 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
   UINTN Bus;
   UINTN Device;
   UINTN Function;
+  AMD_GOP_SNAPSHOT GopSnapshot;
 
   Handles = NULL;
   Records = NULL;
@@ -912,7 +913,6 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
     UINT32 BridgeId;
     UINT32 BridgeBuses;
     EFI_STATUS TxStatus;
-  AMD_GOP_SNAPSHOT GopSnapshot;
     EFI_STATUS RollbackStatus;
 
     Gpu = Records[GpuIndex].PciIo;
