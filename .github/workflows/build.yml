@@ -1,10 +1,10 @@
 
-name: Build UEFI GCD MMIO audit
+name: Build Clover AMD RX 570 UEFI application
 
 on:
   workflow_dispatch:
   pull_request:
-    branches: [ main ]
+    branches: [ main, amd-rx570-t7500 ]
     paths:
       - 'src/**'
       - '*.inf'
@@ -67,6 +67,7 @@ jobs:
 
       # Restore the latest available EDK2 source cache.
       - name: Restore EDK2 bootstrap cache
+        id: edk2-cache
         uses: actions/cache/restore@v4
         with:
           path: edk2
