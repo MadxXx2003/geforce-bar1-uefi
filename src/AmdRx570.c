@@ -63,14 +63,6 @@ Read32(EFI_PCI_IO_PROTOCOL *PciIo, UINTN Offset, UINT32 *Value)
 
 STATIC
 EFI_STATUS
-Read16(EFI_PCI_IO_PROTOCOL *PciIo, UINTN Offset, UINT16 *Value)
-{
-  if (PciIo == NULL || Value == NULL) return EFI_INVALID_PARAMETER;
-  return PciIo->Pci.Read(PciIo, EfiPciIoWidthUint16, Offset, 1, Value);
-}
-
-STATIC
-EFI_STATUS
 FindRebarBar0(
   EFI_PCI_IO_PROTOCOL *PciIo,
   UINT32 *Capability,
@@ -220,7 +212,6 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
   UINTN Bus;
   UINTN Device;
   UINTN Function;
-  UINT16 Command;
 
   Handles = NULL;
   Records = NULL;
