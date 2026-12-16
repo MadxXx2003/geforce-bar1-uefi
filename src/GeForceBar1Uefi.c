@@ -2517,6 +2517,25 @@ UefiMain (
     Bar1LogEvent(L"GeForce BAR1 UEFI application started");
   }
   
+  //
+  // This branch targets AMD Polaris on the legacy-BIOS T7500 through Clover.
+  // Never fall through into the NVIDIA-specific BAR1/VSEC transaction.
+  //
+  Bar1LogEvent(L"Starting AMD RX 570 Clover preflight");
+  TransactionStatus = RunAmdRx570Transaction(ImageHandle);
+  Bar1LogStatus(L"AMD RX 570 preflight returned", TransactionStatus);
+  if (EFI_ERROR(TransactionStatus)) {
+    Bar1LogEvent(L"AMD PCI resources are not in a verified ready state; Windows boot skipped");
+    Bar1LogClose();
+    return TransactionStatus;
+  }
+
+  Bar1LogEvent(L"AMD PCI resource preflight passed; starting Windows Boot Manager");
+  Status = BootWindows(ImageHandle);
+  Bar1LogStatus(L"BootWindows returned", Status);
+  Bar1LogClose();
+  return Status;
+
   (VOID)CaptureNvidiaGop(ImageHandle, &GopSnapshot);
 
   //
