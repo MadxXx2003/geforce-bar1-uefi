@@ -1005,9 +1005,8 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
     }
     if (CurrentSize != 8 || BarBase != 0x00000000E0000000ULL ||
         Bar2Base != 0x00000000F0000000ULL || BarSize != 0x10000000ULL ||
-        (OldPref & 0x00010001U) != 0x00010001U &&
-        (OldPref & 0x00010001U) != 0x00000000U) {
-      Bar1LogPrint(L"ABORT: original BAR allocation or bridge window type does not match the captured baseline.\n");
+        OldPref != 0xF011E001U || OldPrefBaseHi != 0 || OldPrefLimitHi != 0) {
+      Bar1LogPrint(L"ABORT: original BAR allocation or 00:07.0 window does not exactly match the captured baseline.\n");
       Status = EFI_UNSUPPORTED;
       goto Exit;
     }
