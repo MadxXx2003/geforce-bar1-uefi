@@ -165,7 +165,7 @@ BridgeCoversRange(
   // Type-1 prefetchable base/limit use 1-MiB granularity. The upper
   // dwords extend the window when the type bits select 64-bit addressing.
   if (((Pref >> 16) & 0x1) != (Pref & 0x1)) return FALSE;
-  if ((Pref & 0x000F000F) == 0x00000000) {
+  if ((Pref & 0x00010001) == 0x00000000) {
     // 32-bit prefetchable window.
     WindowBase = (UINT64)(Pref & 0xFFF0) << 16;
     WindowLimit = ((UINT64)((Pref >> 16) & 0xFFF0) << 16) | 0xFFFFF;
