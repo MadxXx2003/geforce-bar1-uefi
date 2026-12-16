@@ -212,24 +212,6 @@ TestAmdGopBlt(IN EFI_GRAPHICS_OUTPUT_PROTOCOL *Gop)
  * below distinguish those outcomes and force PCI rollback on a mismatch.
  */
 STATIC
-VOID
-RefreshAmdConsole(VOID)
-{
-  EFI_STATUS Status;
-
-  if (gST == NULL || gST->ConOut == NULL) {
-    Bar1LogEvent(L"AMD GOP: console refresh skipped; ConOut unavailable");
-    return;
-  }
-
-  Status = gST->ConOut->Reset(gST->ConOut, FALSE);
-  Bar1LogStatus(L"AMD GOP console Reset after framebuffer relocation", Status);
-
-  Status = gST->ConOut->ClearScreen(gST->ConOut);
-  Bar1LogStatus(L"AMD GOP console ClearScreen after framebuffer relocation", Status);
-}
-
-STATIC
 EFI_STATUS
 ReinitializeAmdGop(
   IN EFI_GRAPHICS_OUTPUT_PROTOCOL *Gop,
@@ -293,9 +275,6 @@ ReinitializeAmdGop(
   Status = TestAmdGopBlt(Gop);
   if (EFI_ERROR(Status)) return Status;
 
-  // The UEFI shell may retain text-console state across the BAR move.
-  // Reset and clear ConOut so its renderer is forced to touch the new GOP.
-  RefreshAmdConsole();
   return EFI_SUCCESS;
 }
 
@@ -344,7 +323,7 @@ RelocateAmdGopFramebuffer(
     goto Done;
   }
 
-  Bar1LogPrint(L"AMD GOP framebuffer descriptor, SetMode, BLT, and console refresh checks completed.\n");
+  Bar1LogPrint(L"AMD GOP framebuffer descriptor, SetMode, and BLT checks completed.\n");
 
 Done:
   CloseAmdGop(ImageHandle, Handle);
