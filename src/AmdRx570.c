@@ -202,10 +202,14 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
   UINTN RebarOffset;
   UINT32 BarLow;
   UINT32 BarHigh;
+  UINT32 Bar2Low;
+  UINT32 Bar2High;
+  UINT64 Bar2Base;
   UINT64 BarBase;
   UINT64 BarSize;
   UINT32 Supported;
   UINTN CurrentSize;
+  BOOLEAN Bar2Prefetchable;
   UINT32 BusNumbers;
   UINT8 Primary;
   UINT8 Secondary;
@@ -320,8 +324,16 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
   Print(L"BAR0 4-GiB selector 12 supported: %s\n",
         ((Supported & (1U << REBAR_4G_SIZE_INDEX)) != 0) ? L"YES" : L"NO");
 
+  if ((Supported & (1U << REBAR_4G_SIZE_INDEX)) == 0) {
+    Print(L"BAR0 does not advertise 4-GiB support; refusing to proceed.\n");
+    Status = EFI_UNSUPPORTED;
+    goto Exit;
+  }
+
   if (EFI_ERROR(Read32(Records[GpuIndex].PciIo, PCI_CFG_BAR0, &BarLow)) ||
-      EFI_ERROR(Read32(Records[GpuIndex].PciIo, PCI_CFG_BAR0 + 4, &BarHigh))) {
+      EFI_ERROR(Read32(Records[GpuIndex].PciIo, PCI_CFG_BAR0 + 4, &BarHigh)) ||
+      EFI_ERROR(Read32(Records[GpuIndex].PciIo, 0x18, &Bar2Low)) ||
+      EFI_ERROR(Read32(Records[GpuIndex].PciIo, 0x1C, &Bar2High))) {
     Status = EFI_DEVICE_ERROR;
     goto Exit;
   }
@@ -336,14 +348,29 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
   Print(L"BAR0 prefetchable: %s\n",
         ((BarLow & PCI_BAR_MEM_PREFETCH) != 0) ? L"YES" : L"NO");
 
+  if ((Bar2Low & 1) != 0 ||
+      (Bar2Low & PCI_BAR_MEM_TYPE_MASK) != PCI_BAR_MEM_TYPE_64) {
+    Print(L"BAR2 is not the expected 64-bit memory BAR; refusing to assume its layout.\n");
+    Status = EFI_UNSUPPORTED;
+    goto Exit;
+  }
+  Bar2Base = ((UINT64)Bar2High << 32) | (Bar2Low & ~0xFULL);
+  Bar2Prefetchable = ((Bar2Low & PCI_BAR_MEM_PREFETCH) != 0);
+  Print(L"BAR2 current base: 0x%016Lx size: 0x00200000 (known RX 570 layout)\n",
+        Bar2Base);
+  Print(L"BAR2 prefetchable: %s\n", Bar2Prefetchable ? L"YES" : L"NO");
+
   if (BridgeIndex != MAX_UINTN && CurrentSize == REBAR_4G_SIZE_INDEX &&
       BarSize == 0x100000000ULL &&
-      BridgeCoversRange(Records[BridgeIndex].PciIo, BarBase, BarSize)) {
-    Print(L"Current 4-GiB BAR0 is covered by the closest bridge window.\n");
+      (BarBase & (BarSize - 1)) == 0 &&
+      BridgeCoversRange(Records[BridgeIndex].PciIo, BarBase, BarSize) &&
+      (!Bar2Prefetchable ||
+       BridgeCoversRange(Records[BridgeIndex].PciIo, Bar2Base, 0x200000ULL))) {
+    Print(L"Current BAR0 and BAR2 ranges are covered by the closest bridge window.\n");
     Print(L"Preflight PASS: existing PCI allocation is consistent.\n");
     Status = EFI_SUCCESS;
   } else {
-    Print(L"Preflight incomplete: BAR0 is not already 4 GiB with a covering bridge window.\n");
+    Print(L"Preflight incomplete: BAR0/BAR2 allocation is not covered by the bridge window.\n");
     Print(L"No PCI configuration writes were made.\n");
     Print(L"Resize is intentionally withheld until Clover host-bridge resource allocation and Windows ACPI handoff are validated.\n");
     Status = EFI_UNSUPPORTED;
