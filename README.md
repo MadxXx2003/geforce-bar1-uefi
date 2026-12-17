@@ -26,6 +26,7 @@ The AMD path is intentionally separate from the NVIDIA Turing implementation:
   discovered topology and original register values exactly match the captured
   T7500 baseline: GPU 04:00.0 and upstream bridge 00:07.0.
 - Performs a read-only global resource-conflict audit before any PCI write: enumerates every PCI function and its assigned memory BARs via `EFI_PCI_IO_PROTOCOL.GetBarAttributes`, checks every non-target bridge's memory and prefetchable forwarding windows, and scans the complete UEFI physical memory map against the full proposed 64-bit aperture `0x300000000–0x4001FFFFF`.
+- Identifies the host root bridge that owns PCI `00:07.0` through `EFI_PCI_ROOT_BRIDGE_IO_PROTOCOL`, then checks its live allocated memory-resource descriptors for complete coverage of the target aperture and rejects nonzero address-translation offsets. This is a read-only UEFI protocol query; it does not modify ACPI tables.
 - Logs only actual intersections with the target aperture (or a scan-incomplete condition that makes safe allocation impossible); it does not dump unrelated BARs, ordinary non-overlapping memory descriptors, or unrelated resource ranges.
 - Refuses to begin the transaction if any existing PCI BAR, sibling bridge window, or blocking UEFI memory descriptor overlaps the proposed aperture.
 - Disables only GPU memory decoding, selects 4-GiB BAR0, assigns BAR0/BAR2,
