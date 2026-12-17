@@ -1863,7 +1863,7 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
       TxStatus = EFI_DEVICE_ERROR; goto Rollback;
     }
 
-    Bar1LogPrint(L"=== POST-TRANSACTION GLOBAL RESOURCE AUDIT ===\\n");
+    Bar1LogPrint(L"=== POST-TRANSACTION GLOBAL RESOURCE AUDIT ===\n");
     TxStatus = AuditTargetApertureConflicts(
                  ImageHandle,
                  Records,
