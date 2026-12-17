@@ -1126,6 +1126,14 @@ AuditTargetApertureConflicts (
   UINT8 BaseType;
   UINT8 LimitType;
   UINT32 TargetBusNumbers;
+  UINT32 TargetIoWindow;
+  UINT32 IoWindow;
+  UINT32 IoUpper;
+  UINT8 IoBaseType;
+  UINT8 IoLimitType;
+  BOOLEAN Io32Bit;
+  UINT64 IoBase;
+  UINT64 IoEnd;
   UINT8 TargetSecondaryBus;
   UINT8 TargetSubordinateBus;
   BOOLEAN TargetBusRangeValid;
@@ -1251,6 +1259,38 @@ AuditTargetApertureConflicts (
           LINUX_ROOTPORT7_MEM_REG
           );
         Conflict = TRUE;
+      }
+
+      if (EFI_ERROR(Read32(Records[TargetBridgeIndex].PciIo, 0x1C, &TargetIoWindow))) {
+        Bar1LogPrint(L"POST-AUDIT INCOMPLETE: cannot reread Root Port 7 I/O window.\n");
+        AuditIncomplete = TRUE;
+      } else {
+        IoBaseType = (UINT8)(TargetIoWindow & 0x0F);
+        IoLimitType = (UINT8)((TargetIoWindow >> 16) & 0x0F);
+        Io32Bit = (IoBaseType == 1 && IoLimitType == 1);
+        IoBase = ((UINT64)(TargetIoWindow & 0x000000F0U)) << 8;
+        IoEnd = (((UINT64)((TargetIoWindow >> 8) & 0x000000F0U)) << 8) | 0xFFFULL;
+        if (Io32Bit) {
+          if (EFI_ERROR(Read32(Records[TargetBridgeIndex].PciIo, 0x30, &IoUpper))) {
+            Bar1LogPrint(L"POST-AUDIT INCOMPLETE: cannot reread Root Port 7 upper I/O window.\n");
+            AuditIncomplete = TRUE;
+          } else {
+            IoBase |= ((UINT64)(IoUpper & 0xFFFFU) << 16);
+            IoEnd |= ((UINT64)(IoUpper >> 16) << 16);
+          }
+        }
+        if ((IoBaseType != 0 || IoLimitType != 0) && !Io32Bit) {
+          Bar1LogPrint(L"POST-AUDIT ROOT PORT 7 I/O WINDOW TYPE INVALID: 0x%08x.\n", TargetIoWindow);
+          Conflict = TRUE;
+        } else if (IoBase != 0xD000ULL || IoEnd != 0xDFFFULL) {
+          Bar1LogPrint(
+            L"POST-AUDIT ROOT PORT 7 I/O WINDOW MISMATCH: register=0x%08x decoded=0x%Lx-0x%Lx; expected D000-DFFF.\n",
+            TargetIoWindow,
+            IoBase,
+            IoEnd
+            );
+          Conflict = TRUE;
+        }
       }
     }
   }
@@ -1521,6 +1561,13 @@ AuditTargetApertureConflicts (
       continue;
     }
 
+    if (PostTransaction && TargetBusRangeValid &&
+        Records[Index].Segment == Records[TargetBridgeIndex].Segment &&
+        Records[Index].Bus >= TargetSecondaryBus &&
+        Records[Index].Bus <= TargetSubordinateBus) {
+      continue;
+    }
+
     if (EFI_ERROR(Read32(Records[Index].PciIo, 0x20, &Window))) {
       Bar1LogPrint (
         L"RESOURCE AUDIT INCOMPLETE: cannot read memory window at %04x:%02x:%02x.%x.\n",
@@ -1641,6 +1688,56 @@ AuditTargetApertureConflicts (
         WindowLimit
         );
       Conflict = TRUE;
+    }
+
+    if (PostTransaction) {
+      if (EFI_ERROR(Read32(Records[Index].PciIo, 0x1C, &IoWindow))) {
+        Bar1LogPrint(
+          L"POST-AUDIT INCOMPLETE: cannot read sibling bridge I/O window at %04x:%02x:%02x.%x.\n",
+          Records[Index].Segment,
+          Records[Index].Bus,
+          Records[Index].Device,
+          Records[Index].Function
+          );
+        AuditIncomplete = TRUE;
+      } else {
+        IoBaseType = (UINT8)(IoWindow & 0x0F);
+        IoLimitType = (UINT8)((IoWindow >> 16) & 0x0F);
+        Io32Bit = (IoBaseType == 1 && IoLimitType == 1);
+        if ((IoBaseType == 0 && IoLimitType == 0) || Io32Bit) {
+          IoBase = ((UINT64)(IoWindow & 0x000000F0U)) << 8;
+          IoEnd = (((UINT64)((IoWindow >> 8) & 0x000000F0U)) << 8) | 0xFFFULL;
+          if (Io32Bit) {
+            if (EFI_ERROR(Read32(Records[Index].PciIo, 0x30, &IoUpper))) {
+              Bar1LogPrint(
+                L"POST-AUDIT INCOMPLETE: cannot read sibling bridge upper I/O window at %04x:%02x:%02x.%x.\n",
+                Records[Index].Segment,
+                Records[Index].Bus,
+                Records[Index].Device,
+                Records[Index].Function
+                );
+              AuditIncomplete = TRUE;
+            } else {
+              IoBase |= ((UINT64)(IoUpper & 0xFFFFU) << 16);
+              IoEnd |= ((UINT64)(IoUpper >> 16) << 16);
+            }
+          }
+
+          if (IoBase <= IoEnd &&
+              RangesOverlap(IoBase, IoEnd - IoBase + 1, 0xD000, 0x1000)) {
+            Bar1LogPrint(
+              L"WINDOWS-REPORTED I/O RANGE CLAIMED BY BRIDGE: %04x:%02x:%02x.%x [0x%Lx-0x%Lx] overlaps D000-DFFF.\n",
+              Records[Index].Segment,
+              Records[Index].Bus,
+              Records[Index].Device,
+              Records[Index].Function,
+              IoBase,
+              IoEnd
+              );
+            Conflict = TRUE;
+          }
+        }
+      }
     }
   }
 
