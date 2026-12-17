@@ -98,10 +98,15 @@ STATIC EFI_DRIVER_BINDING_PROTOCOL mBinding;
 #define RX_GOP_DRIVER_MARKER_GUID \
   { 0xA5D7B2E1, 0x9C43, 0x4A61, { 0x8F, 0x20, 0x57, 0x00, 0xA1, 0x1C, 0xE0, 0x01 } }
 
+typedef VOID (EFIAPI *RX_GOP_LOG)(IN CONST CHAR16 *Message);
+
 typedef struct {
   UINT32 Signature;
   EFI_DRIVER_BINDING_PROTOCOL *Binding;
+  RX_GOP_LOG Log;
 } RX_GOP_DRIVER_MARKER;
+
+#define GOP_TRACE(m) do { if (mRxGopDriverMarker.Log != NULL) mRxGopDriverMarker.Log((m)); } while (0)
 
 STATIC EFI_GUID mRxGopDriverMarkerGuid = RX_GOP_DRIVER_MARKER_GUID;
 STATIC RX_GOP_DRIVER_MARKER mRxGopDriverMarker;
@@ -142,6 +147,7 @@ VbeCall(UINT16 Function, UINT16 Cx, UINT16 Bx, VOID *Buffer, UINTN BufferSize)
   UINTN SavedFlags;
 
   SetMem(&Thunk, sizeof(Thunk), 0);
+  GOP_TRACE(L"VBE: entering VbeCall");
   Status = AllocLow(BufferSize < 512 ? 512 : BufferSize, &DataAddress, &DataPages);
   if (EFI_ERROR(Status)) goto Done;
   if (Buffer != NULL && BufferSize != 0)
@@ -185,9 +191,11 @@ VbeCall(UINT16 Function, UINT16 Cx, UINT16 Bx, VOID *Buffer, UINTN BufferSize)
   Thunk.RealModeState = &State;
 
   SavedFlags = AsmReadEflags();
+  GOP_TRACE(L"VBE: entering AsmThunk16");
   DisableInterrupts();
   AsmThunk16(&Thunk);
   if ((SavedFlags & 0x200) != 0) EnableInterrupts();
+  GOP_TRACE(L"VBE: AsmThunk16 returned");
 
   if ((State.E.EFLAGS.Bits.CF != 0) || (State.E.EAX & 0xFFFF) != VBE_OK) {
     Status = EFI_DEVICE_ERROR;
@@ -474,28 +482,41 @@ DriverSupported(EFI_DRIVER_BINDING_PROTOCOL *This, EFI_HANDLE Controller,
    * DevicePath, and Clover's existing graphics stack may already own it.
    * The PCI I/O protocol is only sampled with GET_PROTOCOL in Supported().
    */
+  GOP_TRACE(L"GOP Supported: enter");
   Status = gBS->OpenProtocol(Controller, &gEfiPciIoProtocolGuid, (VOID **)&Pci,
                              This->DriverBindingHandle, Controller,
                              EFI_OPEN_PROTOCOL_GET_PROTOCOL);
-  if (EFI_ERROR(Status)) return Status;
+  if (EFI_ERROR(Status)) { GOP_TRACE(L"GOP Supported: OpenProtocol PCI I/O failed"); return Status; }
+  GOP_TRACE(L"GOP Supported: PCI I/O opened");
 
   Status = Pci->GetLocation(Pci, &Seg, &Bus, &Dev, &Func);
+  GOP_TRACE(L"GOP Supported: GetLocation returned");
   if (!EFI_ERROR(Status) && (Seg != 0 || Bus != RX_BUS || Dev != RX_DEV || Func != RX_FUNC))
     Status = EFI_UNSUPPORTED;
-  if (!EFI_ERROR(Status))
+  if (!EFI_ERROR(Status)) {
+    GOP_TRACE(L"GOP Supported: reading PCI vendor/device");
     Status = Pci->Pci.Read(Pci, EfiPciIoWidthUint32, 0, 1, &Id);
+    GOP_TRACE(L"GOP Supported: vendor/device read returned");
+  }
   if (!EFI_ERROR(Status) && ((UINT16)Id != RX_VENDOR || (UINT16)(Id >> 16) != RX_DEVICE))
     Status = EFI_UNSUPPORTED;
-  if (!EFI_ERROR(Status))
+  if (!EFI_ERROR(Status)) {
+    GOP_TRACE(L"GOP Supported: reading BAR0 low");
     Status = Pci->Pci.Read(Pci, EfiPciIoWidthUint32, RX_BAR0, 1, &BarLo);
-  if (!EFI_ERROR(Status))
+    GOP_TRACE(L"GOP Supported: BAR0 low read returned");
+  }
+  if (!EFI_ERROR(Status)) {
+    GOP_TRACE(L"GOP Supported: reading BAR0 high");
     Status = Pci->Pci.Read(Pci, EfiPciIoWidthUint32, RX_BAR0 + 4, 1, &BarHi);
+    GOP_TRACE(L"GOP Supported: BAR0 high read returned");
+  }
   if (!EFI_ERROR(Status) &&
       ((((UINT64)BarHi << 32) | (BarLo & 0xFFFFFFF0U)) != RX_BAR0_BASE))
     Status = EFI_UNSUPPORTED;
 
   gBS->CloseProtocol(Controller, &gEfiPciIoProtocolGuid,
                      This->DriverBindingHandle, Controller);
+  GOP_TRACE(L"GOP Supported: exit");
   return Status;
 }
 
@@ -508,6 +529,7 @@ DriverStart(EFI_DRIVER_BINDING_PROTOCOL *This, EFI_HANDLE Controller,
   RX_GOP_PRIVATE *P;
   UINT32 Command = 0;
 
+  GOP_TRACE(L"GOP Start: enter");
   /*
    * GET_PROTOCOL is intentional: do not evict or contend with Clover's
    * PCI I/O driver merely to expose this independent GOP implementation.
@@ -515,9 +537,12 @@ DriverStart(EFI_DRIVER_BINDING_PROTOCOL *This, EFI_HANDLE Controller,
   Status = gBS->OpenProtocol(Controller, &gEfiPciIoProtocolGuid, (VOID **)&Pci,
                              This->DriverBindingHandle, Controller,
                              EFI_OPEN_PROTOCOL_GET_PROTOCOL);
-  if (EFI_ERROR(Status)) return Status;
+  if (EFI_ERROR(Status)) { GOP_TRACE(L"GOP Start: OpenProtocol PCI I/O failed"); return Status; }
+  GOP_TRACE(L"GOP Start: PCI I/O opened");
 
+  GOP_TRACE(L"GOP Start: reading PCI command");
   Status = Pci->Pci.Read(Pci, EfiPciIoWidthUint16, 0x04, 1, &Command);
+  GOP_TRACE(L"GOP Start: PCI command read returned");
   if (EFI_ERROR(Status) || (Command & 0x0002) == 0) {
     Status = EFI_NOT_READY;
     goto FailPciIo;
@@ -528,7 +553,9 @@ DriverStart(EFI_DRIVER_BINDING_PROTOCOL *This, EFI_HANDLE Controller,
   P->Signature = GOP_SIGNATURE;
   P->Controller = Controller;
   P->PciIo = Pci;
+  GOP_TRACE(L"GOP Start: entering BuildModes");
   Status = BuildModes(P);
+  GOP_TRACE(L"GOP Start: BuildModes returned");
   if (EFI_ERROR(Status)) goto FreePrivate;
 
   P->Gop.QueryMode = GopQueryMode;
@@ -537,13 +564,17 @@ DriverStart(EFI_DRIVER_BINDING_PROTOCOL *This, EFI_HANDLE Controller,
   P->Gop.Mode = &P->GopMode;
   P->GopMode.MaxMode = (UINT32)P->ModeCount;
   P->GopMode.Mode = (UINT32)-1;
+  GOP_TRACE(L"GOP Start: entering initial SetMode");
   Status = GopSetMode(&P->Gop, 0);
+  GOP_TRACE(L"GOP Start: initial SetMode returned");
   if (EFI_ERROR(Status)) goto FreePrivate;
 
+  GOP_TRACE(L"GOP Start: installing GOP protocol");
   Status = gBS->InstallProtocolInterface(&Controller, &gEfiGraphicsOutputProtocolGuid,
                                          EFI_NATIVE_INTERFACE, &P->Gop);
   if (EFI_ERROR(Status)) goto FreePrivate;
 
+  GOP_TRACE(L"GOP Start: GOP installed successfully");
   /* Hold only a non-exclusive PCI I/O GET_PROTOCOL reference. */
   return EFI_SUCCESS;
 
@@ -599,6 +630,7 @@ AmdRx570GopEntryPoint(EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTable)
    */
   mRxGopDriverMarker.Signature = RX_GOP_DRIVER_MARKER_SIGNATURE;
   mRxGopDriverMarker.Binding = &mBinding;
+  mRxGopDriverMarker.Log = NULL;
   Status = gBS->InstallProtocolInterface(&ImageHandle, &mRxGopDriverMarkerGuid,
                                          EFI_NATIVE_INTERFACE, &mRxGopDriverMarker);
   if (EFI_ERROR(Status)) {
