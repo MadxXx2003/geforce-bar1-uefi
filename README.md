@@ -43,6 +43,12 @@ conflict, capture bar1-log.txt and return to the ACPI/root-bridge resource
 handoff. Do not treat a successful PCI config readback as proof that Windows
 accepted the new resource map.
 
+## GOP status and next implementation step
+
+The current build still reconnects the Clover legacy-BIOS video driver after the BAR move. A successful ConnectController() or the existence of a GOP protocol does not prove that it exposes a usable RX 570 linear framebuffer; the observed 640x480 PixelBltOnly fallback is not a GPU-backed GOP. PCI remap success and display/GOP success are therefore reported separately.
+
+The next implementation is a project-owned AMD GOP path, without forking or modifying Clover. Its first dependency is a self-contained legacy INT 10h/VBE thunk: Clover's own thunk implementation is private to its video driver and is not automatically callable by this application. The custom path must discover a VBE mode, request an LFB mode, translate a VBE framebuffer address only when it falls inside the captured original BAR0 aperture, and validate pitch, pixel format, framebuffer bounds, and access before publishing GOP. Until that exists and passes validation, the current GOP must be treated as fallback-only.
+
 ## Build
 
 Push to this branch and run **Actions → Build Clover AMD RX 570 UEFI application**.
