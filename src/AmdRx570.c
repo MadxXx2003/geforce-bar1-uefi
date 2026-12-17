@@ -1557,6 +1557,8 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
     EFI_PCI_IO_PROTOCOL *Bridge;
     UINT32 GpuCmdStatus, BridgeCmdStatus;
     UINT32 OldPref, OldPrefBaseHi, OldPrefLimitHi;
+    UINT32 OldMemWindow;
+    BOOLEAN MemWindowRepaired;
     UINT32 OldBar0Low, OldBar0High, OldBar2Low, OldBar2High;
     UINT32 OldRebarCtrl, NewRebarCtrl, Verify;
     UINT32 BridgeId;
@@ -1567,6 +1569,8 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
     Gpu = Records[GpuIndex].PciIo;
     Bridge = (BridgeIndex == MAX_UINTN) ? NULL : Records[BridgeIndex].PciIo;
     TxStatus = EFI_UNSUPPORTED;
+    OldMemWindow = 0;
+    MemWindowRepaired = FALSE;
 
     if (Bridge == NULL ||
         Records[GpuIndex].Segment != 0 || Records[GpuIndex].Bus != 4 ||
@@ -1668,6 +1672,23 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
       TxStatus = EFI_DEVICE_ERROR;
       goto Rollback;
     }
+
+    //
+    // Repair only the exact Windows-observed Root Port 7 memory-window
+    // mismatch (DFD00000-DFFFFFFF), and only if Linux's F7C00000-F7DFFFFF
+    // replacement is covered by the host bridge and preserves every
+    // downstream non-prefetchable BAR. Other ranges are never guessed.
+    //
+    TxStatus = TryRepairRootPort7MemoryWindow(
+                 ImageHandle,
+                 Records,
+                 Count,
+                 GpuIndex,
+                 BridgeIndex,
+                 &OldMemWindow,
+                 &MemWindowRepaired
+                 );
+    if (EFI_ERROR(TxStatus)) goto Rollback;
 
     // Select 4 GiB for BAR0 while endpoint memory decoding is disabled.
     NewRebarCtrl = (OldRebarCtrl & ~(REBAR_SIZE_MASK << REBAR_SIZE_SHIFT)) |
@@ -1778,6 +1799,10 @@ Rollback:
     if (EFI_ERROR(Write32(Gpu, 0x1C, OldBar2High))) RollbackStatus = EFI_DEVICE_ERROR;
     if (EFI_ERROR(Write32(Gpu, 0x18, OldBar2Low))) RollbackStatus = EFI_DEVICE_ERROR;
     if (EFI_ERROR(Write32(Bridge, PCI_CFG_PREF_WINDOW, 0x0000FFF1U))) RollbackStatus = EFI_DEVICE_ERROR;
+    if (MemWindowRepaired &&
+        EFI_ERROR(Write32(Bridge, 0x20, OldMemWindow))) {
+      RollbackStatus = EFI_DEVICE_ERROR;
+    }
     if (EFI_ERROR(Write32(Bridge, PCI_CFG_PREF_BASE_UPPER, OldPrefBaseHi))) RollbackStatus = EFI_DEVICE_ERROR;
     if (EFI_ERROR(Write32(Bridge, PCI_CFG_PREF_LIMIT_UPPER, OldPrefLimitHi))) RollbackStatus = EFI_DEVICE_ERROR;
     if (EFI_ERROR(Write32(Bridge, PCI_CFG_PREF_WINDOW, OldPref))) RollbackStatus = EFI_DEVICE_ERROR;
