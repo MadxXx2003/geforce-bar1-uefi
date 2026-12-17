@@ -192,6 +192,7 @@ TryWindowsLoadOption (
     Bar1LogPrint(L"Windows Boot Manager returned: %r\n", Status);
   }
 
+  gBS->UnloadImage(ChildImage);
   gBS->FreePool(Data);
   return Status;
 }
