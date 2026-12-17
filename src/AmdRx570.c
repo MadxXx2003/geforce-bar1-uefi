@@ -416,7 +416,7 @@ AuditHostRootBridgeWindow (
               // host-bridge memory descriptor, not only descriptors overlapping
               // the new >4-GiB GPU aperture.
               //
-              if (PostTransaction &&
+              if (PostTransaction && !IsTargetRoot &&
                   (RangesOverlap(DescriptorBase, DescriptorEnd - DescriptorBase + 1,
                                  WINDOWS_CONFLICT_RANGE1_BASE,
                                  WINDOWS_CONFLICT_RANGE1_END - WINDOWS_CONFLICT_RANGE1_BASE + 1) ||
@@ -1834,6 +1834,7 @@ AuditTargetApertureConflicts (
     }
 
     if (PostTransaction &&
+        Desc->Type != EfiMemoryMappedIO &&
         (RangesOverlap(DescBase, DescLength,
                        WINDOWS_CONFLICT_RANGE1_BASE,
                        WINDOWS_CONFLICT_RANGE1_END - WINDOWS_CONFLICT_RANGE1_BASE + 1) ||
