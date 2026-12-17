@@ -410,9 +410,12 @@ AuditHostRootBridgeWindow (
           if (Address->ResType == ACPI_ADDRESS_SPACE_TYPE_MEM) {
             DescriptorBase = Address->AddrRangeMin;
             DescriptorEnd = Address->AddrRangeMax;
-            if (DescriptorBase <= DescriptorEnd &&
-                (DescriptorBase <= TargetEnd &&
-                 AMD_TARGET_BAR0_BASE <= DescriptorEnd)) {
+            if (DescriptorBase <= DescriptorEnd) {
+              //
+              // The Windows reports refer to low-memory resources. Check every
+              // host-bridge memory descriptor, not only descriptors overlapping
+              // the new >4-GiB GPU aperture.
+              //
               if (PostTransaction &&
                   (RangesOverlap(DescriptorBase, DescriptorEnd - DescriptorBase + 1,
                                  WINDOWS_CONFLICT_RANGE1_BASE,
@@ -428,39 +431,60 @@ AuditHostRootBridgeWindow (
                   );
                 Conflict = TRUE;
               }
-              if (IsTargetRoot) {
-                if (Address->AddrTranslationOffset != 0) {
-                  Bar1LogPrint (
-                    L"RESOURCE AUDIT INCOMPLETE: target root bridge has nonzero MMIO translation 0x%016Lx for overlapping range [0x%016Lx-0x%016Lx].\n",
-                    Address->AddrTranslationOffset,
-                    DescriptorBase,
-                    DescriptorEnd
-                    );
-                  AuditIncomplete = TRUE;
-                }
 
-                if (DescriptorBase <= AMD_TARGET_BAR0_BASE &&
-                    DescriptorEnd >= TargetEnd &&
-                    Address->AddrSpaceGranularity >= 64 &&
-                    Address->AddrLen >= TargetLength &&
-                    Address->AddrTranslationOffset == 0) {
-                  TargetCovered = TRUE;
-                  *TargetWindowCovered = TRUE;
-                  *TargetWindowBase = DescriptorBase;
-                  *TargetWindowEnd = DescriptorEnd;
+              if (DescriptorBase <= TargetEnd &&
+                  AMD_TARGET_BAR0_BASE <= DescriptorEnd) {
+                if (IsTargetRoot) {
+                  if (Address->AddrTranslationOffset != 0) {
+                    Bar1LogPrint (
+                      L"RESOURCE AUDIT INCOMPLETE: target root bridge has nonzero MMIO translation 0x%016Lx for overlapping range [0x%016Lx-0x%016Lx].\n",
+                      Address->AddrTranslationOffset,
+                      DescriptorBase,
+                      DescriptorEnd
+                      );
+                    AuditIncomplete = TRUE;
+                  }
+
+                  if (DescriptorBase <= AMD_TARGET_BAR0_BASE &&
+                      DescriptorEnd >= TargetEnd &&
+                      Address->AddrSpaceGranularity >= 64 &&
+                      Address->AddrLen >= TargetLength &&
+                      Address->AddrTranslationOffset == 0) {
+                    TargetCovered = TRUE;
+                    *TargetWindowCovered = TRUE;
+                    *TargetWindowBase = DescriptorBase;
+                    *TargetWindowEnd = DescriptorEnd;
+                  }
+                } else {
+                  Bar1LogPrint (
+                    L"CONFLICT OTHER ROOT BRIDGE WINDOW: segment=%u [0x%016Lx-0x%016Lx] overlaps target aperture [0x%016Lx-0x%016Lx].\n",
+                    RootIo->SegmentNumber,
+                    DescriptorBase,
+                    DescriptorEnd,
+                    AMD_TARGET_BAR0_BASE,
+                    TargetEnd
+                    );
+                  Conflict = TRUE;
                 }
-              } else {
-                Bar1LogPrint (
-                  L"CONFLICT OTHER ROOT BRIDGE WINDOW: segment=%u [0x%016Lx-0x%016Lx] overlaps target aperture [0x%016Lx-0x%016Lx].\n",
-                  RootIo->SegmentNumber,
-                  DescriptorBase,
-                  DescriptorEnd,
-                  AMD_TARGET_BAR0_BASE,
-                  TargetEnd
-                  );
-                Conflict = TRUE;
               }
             }
+          } else if (PostTransaction &&
+                     Address->ResType == ACPI_ADDRESS_SPACE_TYPE_IO &&
+                     Address->AddrRangeMin <= Address->AddrRangeMax &&
+                     RangesOverlap(
+                       Address->AddrRangeMin,
+                       Address->AddrRangeMax - Address->AddrRangeMin + 1,
+                       0xD000,
+                       0x1000
+                       ) &&
+                     !IsTargetRoot) {
+            Bar1LogPrint(
+              L"WINDOWS-REPORTED I/O RANGE STILL ADVERTISED BY OTHER HOST ROOT BRIDGE: segment=%u [0x%Lx-0x%Lx] overlaps D000-DFFF.\n",
+              RootIo->SegmentNumber,
+              Address->AddrRangeMin,
+              Address->AddrRangeMax
+              );
+            Conflict = TRUE;
           }
         }
 
