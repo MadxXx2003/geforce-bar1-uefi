@@ -440,9 +440,13 @@ AuditTargetApertureConflicts (
   UINTN Bar;
   UINTN BarCount;
   UINT32 RawBar;
+  UINT32 RomBar;
+  UINTN RomOffset;
   BOOLEAN SkipBar;
   UINT64 BarBase;
   UINT64 BarLength;
+  UINT64 RomBase;
+  UINT64 RomLength;
   UINT64 Supports;
   VOID *Resources;
   EFI_ACPI_ADDRESS_SPACE_DESCRIPTOR *Address;
@@ -585,6 +589,61 @@ AuditTargetApertureConflicts (
       }
 
       FreePool(Resources);
+    }
+
+    //
+    // An enabled expansion-ROM BAR is another live memory decoder, separate
+    // from BAR0-5. Include it so an active option-ROM mapping cannot be hidden
+    // from the aperture scan.
+    //
+    if (Records[Index].HeaderType == PCI_HEADER_TYPE_BRIDGE) {
+      RomOffset = 0x38;
+    } else {
+      RomOffset = 0x30;
+    }
+
+    if (EFI_ERROR(Read32(Records[Index].PciIo, RomOffset, &RomBar))) {
+      Bar1LogPrint (
+        L"RESOURCE AUDIT INCOMPLETE: cannot read expansion-ROM BAR at %04x:%02x:%02x.%x; refusing transaction.\n",
+        Records[Index].Segment,
+        Records[Index].Bus,
+        Records[Index].Device,
+        Records[Index].Function
+        );
+      return EFI_NOT_READY;
+    }
+
+    if ((RomBar & 1U) != 0) {
+      RomLength = Records[Index].PciIo->RomSize;
+      if (RomLength == 0) {
+        Bar1LogPrint (
+          L"RESOURCE AUDIT INCOMPLETE: expansion-ROM BAR is enabled at %04x:%02x:%02x.%x but its size is unknown; refusing transaction.\n",
+          Records[Index].Segment,
+          Records[Index].Bus,
+          Records[Index].Device,
+          Records[Index].Function
+          );
+        return EFI_NOT_READY;
+      }
+
+      RomBase = (UINT64)(RomBar & 0xFFFFF800U);
+      if (RangesOverlap (
+            RomBase,
+            RomLength,
+            AMD_TARGET_BAR0_BASE,
+            TargetLength
+            )) {
+        Bar1LogPrint (
+          L"CONFLICT PCI EXPANSION ROM: %04x:%02x:%02x.%x [0x%016Lx-0x%016Lx] overlaps target aperture.\n",
+          Records[Index].Segment,
+          Records[Index].Bus,
+          Records[Index].Device,
+          Records[Index].Function,
+          RomBase,
+          RomBase + RomLength - 1
+          );
+        Conflict = TRUE;
+      }
     }
   }
 
