@@ -94,6 +94,18 @@ typedef struct {
 
 STATIC EFI_DRIVER_BINDING_PROTOCOL mBinding;
 
+#define RX_GOP_DRIVER_MARKER_SIGNATURE SIGNATURE_32('R','X','M','K')
+#define RX_GOP_DRIVER_MARKER_GUID \
+  { 0xA5D7B2E1, 0x9C43, 0x4A61, { 0x8F, 0x20, 0x57, 0x00, 0xA1, 0x1C, 0xE0, 0x01 } }
+
+typedef struct {
+  UINT32 Signature;
+  EFI_DRIVER_BINDING_PROTOCOL *Binding;
+} RX_GOP_DRIVER_MARKER;
+
+STATIC EFI_GUID mRxGopDriverMarkerGuid = RX_GOP_DRIVER_MARKER_GUID;
+STATIC RX_GOP_DRIVER_MARKER mRxGopDriverMarker;
+
 STATIC EFI_STATUS
 AllocLow(UINTN Size, EFI_PHYSICAL_ADDRESS *Address, UINTN *Pages)
 {
@@ -567,12 +579,31 @@ DriverStop(EFI_DRIVER_BINDING_PROTOCOL *This, EFI_HANDLE Controller,
 EFI_STATUS EFIAPI
 AmdRx570GopEntryPoint(EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTable)
 {
+  EFI_STATUS Status;
+
   mBinding.Supported = DriverSupported;
   mBinding.Start = DriverStart;
   mBinding.Stop = DriverStop;
   mBinding.Version = 0x10;
   mBinding.ImageHandle = ImageHandle;
   mBinding.DriverBindingHandle = ImageHandle;
-  return gBS->InstallProtocolInterface(&ImageHandle, &gEfiDriverBindingProtocolGuid,
-                                       EFI_NATIVE_INTERFACE, &mBinding);
+
+  Status = gBS->InstallProtocolInterface(&ImageHandle, &gEfiDriverBindingProtocolGuid,
+                                         EFI_NATIVE_INTERFACE, &mBinding);
+  if (EFI_ERROR(Status)) return Status;
+
+  /*
+   * Private marker lets the remap application select this exact driver
+   * image for ConnectController(), rather than asking Clover to choose
+   * among every registered graphics driver.
+   */
+  mRxGopDriverMarker.Signature = RX_GOP_DRIVER_MARKER_SIGNATURE;
+  mRxGopDriverMarker.Binding = &mBinding;
+  Status = gBS->InstallProtocolInterface(&ImageHandle, &mRxGopDriverMarkerGuid,
+                                         EFI_NATIVE_INTERFACE, &mRxGopDriverMarker);
+  if (EFI_ERROR(Status)) {
+    gBS->UninstallProtocolInterface(ImageHandle, &gEfiDriverBindingProtocolGuid,
+                                    &mBinding);
+  }
+  return Status;
 }
