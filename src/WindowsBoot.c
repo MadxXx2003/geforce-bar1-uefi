@@ -270,7 +270,7 @@ TryWindowsFileSystemEntry (
     return EFI_OUT_OF_RESOURCES;
   }
 
-  Bar1LogPrint(L"Trying Windows Boot Manager at \\EFI\\Microsoft\\Boot\\\\bootmgfw.efi on an available EFI filesystem.\n");
+  Bar1LogPrint(L"Trying Windows Boot Manager at \\EFI\\Microsoft\\Boot\\bootmgfw.efi on an available EFI filesystem.\n");
   Status = gBS->LoadImage(
                   TRUE,
                   ParentImageHandle,
