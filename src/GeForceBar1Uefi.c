@@ -2,8 +2,8 @@
 /** @file
   AMD RX 570 UEFI application entry point for the Clover environment.
 
-  The T7500 is a legacy-BIOS system. Clover supplies the UEFI application
-  environment. This application performs the PCI remap, reruns the global
+  The HP ZBook 17 G6 runs the Windows UEFI boot path. Clover supplies the UEFI
+  application environment. This application performs the PCI remap, reruns the global
   resource audit, and chainloads Windows Boot Manager only if the audit passes.
 **/
 #include <Uefi.h>
@@ -33,7 +33,7 @@ UefiMain(
     Bar1LogEvent(L"AMD RX 570 Clover UEFI application started");
   }
 
-  Print(L"AMD RX 570 / Dell Precision T7500 / Clover path\n");
+  Print(L"AMD RX 570 / HP ZBook 17 G6 / Root Port 7 / Clover path\n");
   Print(L"This build contains no NVIDIA BAR1/VSEC or USB-C/UCSI transaction.\n");
 
   Status = RunAmdRx570Transaction(ImageHandle);
