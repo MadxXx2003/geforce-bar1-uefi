@@ -726,6 +726,7 @@ TryRepairRootPort7MemoryWindow (
   UINT8 Secondary;
   UINT8 Subordinate;
   BOOLEAN ParentCoversLinuxRange;
+  BOOLEAN AlreadyLinuxWindow;
   UINTN Index;
   UINTN Bar;
   UINTN BarCount;
@@ -770,12 +771,9 @@ TryRepairRootPort7MemoryWindow (
   }
   *OriginalWindow = CurrentWindow;
 
-  if (CurrentWindow == LINUX_ROOTPORT7_MEM_REG) {
-    Bar1LogPrint(L"Root Port 7 non-prefetchable window already matches Linux: F7C00000-F7DFFFFF.\n");
-    return EFI_SUCCESS;
-  }
+  AlreadyLinuxWindow = (CurrentWindow == LINUX_ROOTPORT7_MEM_REG);
 
-  if (CurrentWindow != WINDOWS_ROOTPORT7_OLD_MEM_REG) {
+  if (!AlreadyLinuxWindow && CurrentWindow != WINDOWS_ROOTPORT7_OLD_MEM_REG) {
     UINT64 CurrentBase;
     UINT64 CurrentEnd;
 
@@ -1044,20 +1042,31 @@ TryRepairRootPort7MemoryWindow (
         continue;
       }
       DescEnd = Desc->PhysicalStart + ((UINT64)Desc->NumberOfPages * EFI_PAGE_SIZE) - 1;
-      if (Desc->Type != EfiMemoryMappedIO &&
-          RangesOverlap(
+      if (RangesOverlap(
             Desc->PhysicalStart,
             DescEnd - Desc->PhysicalStart + 1,
             LINUX_ROOTPORT7_MEM_BASE,
             LINUX_ROOTPORT7_MEM_END - LINUX_ROOTPORT7_MEM_BASE + 1
             )) {
+        if (Desc->Type == EfiMemoryMappedIO &&
+            ParentCoversLinuxRange &&
+            Desc->PhysicalStart <= LINUX_ROOTPORT7_MEM_BASE &&
+            DescEnd >= LINUX_ROOTPORT7_MEM_END) {
+          continue;
+        }
+
         gBS->FreePool(Map);
-        Bar1LogPrint(L"WINDOWS RANGE REPAIR SKIPPED: UEFI memory descriptor type=%u occupies Linux window F7C00000-F7DFFFFF.\n", Desc->Type);
+        Bar1LogPrint(L"WINDOWS RANGE REPAIR SKIPPED: UEFI memory descriptor type=%u occupies or partially overlaps Linux window F7C00000-F7DFFFFF.\n", Desc->Type);
         return EFI_SUCCESS;
       }
     }
   }
   gBS->FreePool(Map);
+
+  if (AlreadyLinuxWindow) {
+    Bar1LogPrint(L"Root Port 7 F7C00000-F7DFFFFF window passed BAR, bridge, root-bridge, and UEFI memory collision checks; no rewrite needed.\n");
+    return EFI_SUCCESS;
+  }
 
   Status = Write32(
              Records[TargetBridgeIndex].PciIo,
