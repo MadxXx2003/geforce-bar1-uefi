@@ -464,15 +464,13 @@ DriverStart(EFI_DRIVER_BINDING_PROTOCOL *This, EFI_HANDLE Controller,
   UINT32 Command;
   Status = gBS->OpenProtocol(Controller, &gEfiPciIoProtocolGuid, (VOID **)&Pci,
                              This->DriverBindingHandle, Controller,
-                             EFI_OPEN_PROTOCOL_BY_DRIVER);
+                             EFI_OPEN_PROTOCOL_GET_PROTOCOL);
   if (EFI_ERROR(Status)) return Status;
   Status = Pci->Pci.Read(Pci, EfiPciIoWidthUint16, 0x04, 1, &Command);
   if (EFI_ERROR(Status) || (Command & 0x0002) == 0) {
     Status = EFI_NOT_READY;
     goto Fail;
   }
-  gBS->CloseProtocol(Controller, &gEfiPciIoProtocolGuid,
-                     This->DriverBindingHandle, Controller);
   P = AllocateZeroPool(sizeof(*P));
   if (P == NULL) { Status = EFI_OUT_OF_RESOURCES; goto Fail; }
   P->Signature = GOP_SIGNATURE;
@@ -493,6 +491,8 @@ DriverStart(EFI_DRIVER_BINDING_PROTOCOL *This, EFI_HANDLE Controller,
   Status = gBS->InstallProtocolInterface(&Controller, &gEfiGraphicsOutputProtocolGuid,
                                          EFI_NATIVE_INTERFACE, &P->Gop);
   if (EFI_ERROR(Status)) goto FreePrivate;
+  gBS->CloseProtocol(Controller, &gEfiPciIoProtocolGuid,
+                     This->DriverBindingHandle, Controller);
   return EFI_SUCCESS;
 
 FreePrivate:
