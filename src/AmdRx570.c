@@ -865,6 +865,12 @@ TryRepairRootPort7MemoryWindow (
                                       &Resources
                                       );
       if (Status == EFI_UNSUPPORTED) {
+        if (RawBar != 0 && RawBar != 0xFFFFFFFFU && (RawBar & 1U) == 0) {
+          Bar1LogPrint(L"WINDOWS RANGE REPAIR SKIPPED: programmed BAR%u at %04x:%02x:%02x.%x cannot be inventoried.\n",
+                       Bar, Records[Index].Segment, Records[Index].Bus,
+                       Records[Index].Device, Records[Index].Function);
+          return EFI_SUCCESS;
+        }
         continue;
       }
       if (EFI_ERROR(Status) || Resources == NULL) {
@@ -883,9 +889,15 @@ TryRepairRootPort7MemoryWindow (
         return EFI_SUCCESS;
       }
 
-      if (Address->ResType == ACPI_ADDRESS_SPACE_TYPE_MEM &&
-          Address->AddrLen != 0 &&
-          Address->AddrRangeMin <= MAX_UINT64 - (Address->AddrLen - 1)) {
+      if (Address->ResType == ACPI_ADDRESS_SPACE_TYPE_MEM) {
+        if (Address->AddrLen == 0 ||
+            Address->AddrRangeMin > MAX_UINT64 - (Address->AddrLen - 1)) {
+          FreePool(Resources);
+          Bar1LogPrint(L"WINDOWS RANGE REPAIR SKIPPED: invalid memory BAR%u range at %04x:%02x:%02x.%x.\n",
+                       Bar, Records[Index].Segment, Records[Index].Bus,
+                       Records[Index].Device, Records[Index].Function);
+          return EFI_SUCCESS;
+        }
         BarBase = Address->AddrRangeMin;
         BarLength = Address->AddrLen;
         BarEnd = BarBase + BarLength - 1;
@@ -1377,7 +1389,7 @@ AuditTargetApertureConflicts (
                                 Records[Index].Bus <= TargetSubordinateBus);
 
           if (PostTransaction && IsTargetDescendant &&
-              Address->SpecificFlag == EFI_ACPI_MEMORY_RESOURCE_SPECIFIC_FLAG_CACHEABLE_PREFETCHABLE) {
+              ((Address->SpecificFlag & EFI_ACPI_MEMORY_RESOURCE_SPECIFIC_FLAG_CACHEABLE_PREFETCHABLE) == EFI_ACPI_MEMORY_RESOURCE_SPECIFIC_FLAG_CACHEABLE_PREFETCHABLE)) {
             if (BarBase < AMD_TARGET_BAR0_BASE ||
                 BarBase + BarLength - 1 > AMD_TARGET_APERTURE_END) {
               Bar1LogPrint(
@@ -1393,7 +1405,7 @@ AuditTargetApertureConflicts (
               Conflict = TRUE;
             }
           } else if (PostTransaction && IsTargetDescendant &&
-                     Address->SpecificFlag != EFI_ACPI_MEMORY_RESOURCE_SPECIFIC_FLAG_CACHEABLE_PREFETCHABLE) {
+                     ((Address->SpecificFlag & EFI_ACPI_MEMORY_RESOURCE_SPECIFIC_FLAG_CACHEABLE_PREFETCHABLE) != EFI_ACPI_MEMORY_RESOURCE_SPECIFIC_FLAG_CACHEABLE_PREFETCHABLE)) {
             if (BarBase < LINUX_ROOTPORT7_MEM_BASE ||
                 BarBase + BarLength - 1 > LINUX_ROOTPORT7_MEM_END) {
               Bar1LogPrint(
