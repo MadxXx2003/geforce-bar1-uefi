@@ -236,29 +236,12 @@ IsBlockingMemoryType (
   )
 {
   //
-  // These descriptors occupy physical address space and can prevent the
-  // proposed PCI MMIO aperture from being allocated. MMIO port space is a
-  // different address space and is intentionally excluded.
+  // Every UEFI memory-map descriptor represents an occupied or otherwise
+  // unavailable physical-address range. The sole exception is
+  // EfiMemoryMappedIOPortSpace, which belongs to the separate PCI I/O-port
+  // address space and cannot collide with an MMIO BAR.
   //
-  switch (Type) {
-    case EfiReservedMemoryType:
-    case EfiLoaderCode:
-    case EfiLoaderData:
-    case EfiBootServicesCode:
-    case EfiBootServicesData:
-    case EfiRuntimeServicesCode:
-    case EfiRuntimeServicesData:
-    case EfiConventionalMemory:
-    case EfiUnusableMemory:
-    case EfiACPIReclaimMemory:
-    case EfiACPIMemoryNVS:
-    case EfiMemoryMappedIO:
-    case EfiPalCode:
-    case EfiPersistentMemory:
-      return TRUE;
-    default:
-      return FALSE;
-  }
+  return (Type != EfiMemoryMappedIOPortSpace);
 }
 
 STATIC
