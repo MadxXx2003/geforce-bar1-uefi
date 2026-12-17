@@ -652,7 +652,7 @@ TryRepairRootPort7MemoryWindow (
   UINT32 OtherWindow;
   UINT64 OtherBase;
   UINT64 OtherEnd;
-  UINT64 MapSize;
+  UINTN MapSize;
   EFI_MEMORY_DESCRIPTOR *Map;
   UINTN MapKey;
   UINTN DescSize;
