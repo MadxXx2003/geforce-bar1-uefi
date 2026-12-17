@@ -503,9 +503,20 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
 
     Status = CheckTargetMemoryMap();
     if (EFI_ERROR(Status)) {
-      Bar1LogPrint(L"ABORT: target MMIO intersects a UEFI memory-map descriptor.\n");
+      Bar1LogPrint(L"ABORT: target MMIO intersects a UEFI memory-map descriptor.\\n");
       goto Exit;
     }
+
+    // Query VBE while Clover's original GOP and the RX 570's original BAR
+    // mapping are still intact. DisconnectController()->Stop() discards
+    // Clover's active mode state, and moving BAR0 can invalidate legacy VBE
+    // mode queries. This probe is read-only and translates the reported LFB
+    // address to the planned BAR0 location for the future project-owned GOP.
+    VbeStatus = ProbeAmdVbeModes(0x00000000E0000000ULL,
+                                 0x0000000010000000ULL,
+                                 AMD_TARGET_BAR0_BASE,
+                                 AMD_TARGET_BAR0_SIZE);
+    Bar1LogStatus(L"AMD VBE LFB discovery (pre-remap, diagnostic only)", VbeStatus);
 
     // Stop Clover's existing video driver on RX 570 04:00.0. Its own
     // Stop() removes the old GOP child and frees the private VBE mode state.
@@ -617,15 +628,6 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
         (Verify & 0xFFFFU) != (GpuCmdStatus & 0xFFFFU)) {
       TxStatus = EFI_DEVICE_ERROR; goto Rollback;
     }
-
-    // Probe the RX 570 legacy VBE ROM before any video driver is rebound.
-    // This is diagnostic-only: it does not change video mode or block the
-    // PCI transaction. A later project-owned GOP will use this same VBE path.
-    VbeStatus = ProbeAmdVbeModes(0x00000000E0000000ULL,
-                                 0x0000000010000000ULL,
-                                 AMD_TARGET_BAR0_BASE,
-                                 AMD_TARGET_BAR0_SIZE);
-    Bar1LogStatus(L"AMD VBE LFB discovery (diagnostic only)", VbeStatus);
 
     // Temporary compatibility path: reconnect the existing Clover driver.
     // Its GOP may still fall back to VGA; the standalone AMD GOP is separate.
