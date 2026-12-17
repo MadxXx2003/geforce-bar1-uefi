@@ -552,20 +552,28 @@ AuditTargetApertureConflicts (
     UINT32 GpuBar2Low;
     UINT32 GpuBar2High;
     UINT32 RebarControl;
+    UINT32 RebarCapability;
+    UINTN RebarCapabilityOffset;
     UINT32 PrefLow;
     UINT32 PrefBaseHigh;
     UINT32 PrefLimitHigh;
 
-    if (EFI_ERROR(Read32(Records[TargetGpuIndex].PciIo, PCI_CFG_BAR0, &GpuBar0Low)) ||
+    Status = FindRebarBar0(
+               Records[TargetGpuIndex].PciIo,
+               &RebarCapability,
+               &RebarControl,
+               &RebarCapabilityOffset
+               );
+    if (EFI_ERROR(Status) ||
+        EFI_ERROR(Read32(Records[TargetGpuIndex].PciIo, PCI_CFG_BAR0, &GpuBar0Low)) ||
         EFI_ERROR(Read32(Records[TargetGpuIndex].PciIo, PCI_CFG_BAR0 + 4, &GpuBar0High)) ||
         EFI_ERROR(Read32(Records[TargetGpuIndex].PciIo, 0x18, &GpuBar2Low)) ||
-        EFI_ERROR(Read32(Records[TargetGpuIndex].PciIo, 0x1C, &GpuBar2High)) ||
-        EFI_ERROR(Read32(Records[TargetGpuIndex].PciIo, 0x100, &RebarControl))) {
-      Bar1LogPrint(L"POST-AUDIT INCOMPLETE: could not reread RX 570 BAR/ReBAR registers.\n");
+        EFI_ERROR(Read32(Records[TargetGpuIndex].PciIo, 0x1C, &GpuBar2High))) {
+      Bar1LogPrint(L"POST-AUDIT INCOMPLETE: could not reread RX 570 BAR/ReBAR registers (%r).\n", Status);
       AuditIncomplete = TRUE;
     } else if (GpuBar0Low != 0x0000000CU ||
                GpuBar0High != (UINT32)(AMD_TARGET_BAR0_BASE >> 32) ||
-               GpuBar2Low != (UINT32)(AMD_TARGET_BAR2_BASE & 0xFFFFFFF0ULL) + 0x0CU ||
+               GpuBar2Low != ((UINT32)(AMD_TARGET_BAR2_BASE & 0xFFFFFFF0ULL) | 0x0CU) ||
                GpuBar2High != (UINT32)(AMD_TARGET_BAR2_BASE >> 32) ||
                ((RebarControl >> REBAR_SIZE_SHIFT) & REBAR_SIZE_MASK) != REBAR_4G_SIZE_INDEX) {
       Bar1LogPrint(
@@ -1163,7 +1171,7 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
       goto Exit;
     }
 
-    Status = AuditTargetApertureConflicts(ImageHandle, Records, Count, BridgeIndex);
+    Status = AuditTargetApertureConflicts(ImageHandle, Records, Count, GpuIndex, BridgeIndex, FALSE);
     if (EFI_ERROR(Status)) {
       Bar1LogPrint(L"ABORT: global resource-conflict audit did not pass; no PCI writes performed.\n");
       goto Exit;
@@ -1278,6 +1286,20 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
     if (EFI_ERROR(Read32(Gpu, PCI_CFG_STATUS_COMMAND, &Verify)) ||
         (Verify & 0xFFFFU) != (GpuCmdStatus & 0xFFFFU)) {
       TxStatus = EFI_DEVICE_ERROR; goto Rollback;
+    }
+
+    Bar1LogPrint(L"=== POST-TRANSACTION GLOBAL RESOURCE AUDIT ===\\n");
+    TxStatus = AuditTargetApertureConflicts(
+                 ImageHandle,
+                 Records,
+                 Count,
+                 GpuIndex,
+                 BridgeIndex,
+                 TRUE
+                 );
+    if (EFI_ERROR(TxStatus)) {
+      Bar1LogPrint(L"POST-TRANSACTION AUDIT FAILED: rolling back the PCI transaction.\\n");
+      goto Rollback;
     }
 
     Bar1LogPrint(L"PCI TRANSACTION PASS: RX 570 BAR0=4GiB at 0x%016Lx, BAR2 at 0x%016Lx; PCI register readback passed. GOP usability is a separate, unverified result.\n",
