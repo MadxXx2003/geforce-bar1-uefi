@@ -1113,10 +1113,32 @@ AuditTargetApertureConflicts (
   BOOLEAN Is64Bit;
   UINT8 BaseType;
   UINT8 LimitType;
+  UINT32 TargetBusNumbers;
+  UINT8 TargetSecondaryBus;
+  UINT8 TargetSubordinateBus;
+  BOOLEAN TargetBusRangeValid;
+  BOOLEAN IsTargetDescendant;
 
   Conflict = FALSE;
   AuditIncomplete = FALSE;
+  TargetBusRangeValid = FALSE;
   TargetLength = AMD_TARGET_APERTURE_END - AMD_TARGET_BAR0_BASE + 1;
+
+  if (PostTransaction) {
+    Status = Read32(Records[TargetBridgeIndex].PciIo, PCI_CFG_BUS_NUMBERS, &TargetBusNumbers);
+    if (EFI_ERROR(Status)) {
+      Bar1LogPrint(L"POST-AUDIT INCOMPLETE: cannot reread Root Port 7 bus-number range.\n");
+      AuditIncomplete = TRUE;
+    } else {
+      TargetSecondaryBus = (UINT8)((TargetBusNumbers >> 8) & 0xFF);
+      TargetSubordinateBus = (UINT8)((TargetBusNumbers >> 16) & 0xFF);
+      TargetBusRangeValid = (TargetSecondaryBus <= TargetSubordinateBus);
+      if (!TargetBusRangeValid) {
+        Bar1LogPrint(L"POST-AUDIT ROOT PORT BUS RANGE INVALID: %08x.\n", TargetBusNumbers);
+        AuditIncomplete = TRUE;
+      }
+    }
+  }
 
   TargetRootWindowCovered = FALSE;
   TargetRootWindowBase = 0;
@@ -1206,6 +1228,15 @@ AuditTargetApertureConflicts (
         Bar1LogPrint(
           L"WINDOWS-REPORTED RANGE STILL CLAIMED: Root Port 7 non-prefetchable window 0x%016Lx-0x%016Lx (register 0x%08x).\n",
           PortMemoryBase, PortMemoryEnd, PortMemoryWindow
+          );
+        Conflict = TRUE;
+      } else if (PortMemoryWindow != LINUX_ROOTPORT7_MEM_REG) {
+        Bar1LogPrint(
+          L"POST-AUDIT ROOT PORT 7 NON-PREFETCH WINDOW MISMATCH: register=0x%08x decoded=0x%016Lx-0x%016Lx; expected Linux range F7C00000-F7DFFFFF (0x%08x).\n",
+          PortMemoryWindow,
+          PortMemoryBase,
+          PortMemoryEnd,
+          LINUX_ROOTPORT7_MEM_REG
           );
         Conflict = TRUE;
       }
@@ -1339,30 +1370,72 @@ AuditTargetApertureConflicts (
             Bar
             );
           AuditIncomplete = TRUE;
-        } else if (PostTransaction &&
-                   (RangesOverlap(BarBase, BarLength,
-                                  WINDOWS_CONFLICT_RANGE1_BASE,
-                                  WINDOWS_CONFLICT_RANGE1_END - WINDOWS_CONFLICT_RANGE1_BASE + 1) ||
-                    RangesOverlap(BarBase, BarLength,
-                                  WINDOWS_CONFLICT_RANGE2_BASE,
-                                  WINDOWS_CONFLICT_RANGE2_END - WINDOWS_CONFLICT_RANGE2_BASE + 1))) {
-          Bar1LogPrint(
-            L"WINDOWS-REPORTED RANGE COLLISION: PCI BAR at %04x:%02x:%02x.%x BAR%u [0x%016Lx-0x%016Lx] intersects a historically conflicting Windows resource range.\n",
-            Records[Index].Segment,
-            Records[Index].Bus,
-            Records[Index].Device,
-            Records[Index].Function,
-            Bar,
-            BarBase,
-            BarBase + BarLength - 1
-            );
-          Conflict = TRUE;
-        } else if (RangesOverlap (
+            } else {
+          IsTargetDescendant = (TargetBusRangeValid &&
+                                Records[Index].Segment == Records[TargetBridgeIndex].Segment &&
+                                Records[Index].Bus >= TargetSecondaryBus &&
+                                Records[Index].Bus <= TargetSubordinateBus);
+
+          if (PostTransaction && IsTargetDescendant &&
+              Address->SpecificFlag == EFI_ACPI_MEMORY_RESOURCE_SPECIFIC_FLAG_CACHEABLE_PREFETCHABLE) {
+            if (BarBase < AMD_TARGET_BAR0_BASE ||
+                BarBase + BarLength - 1 > AMD_TARGET_APERTURE_END) {
+              Bar1LogPrint(
+                L"POST-AUDIT CHILD PREFETCH BAR OUTSIDE ROOT PORT 7 WINDOW: %04x:%02x:%02x.%x BAR%u [0x%016Lx-0x%016Lx].\n",
+                Records[Index].Segment,
+                Records[Index].Bus,
+                Records[Index].Device,
+                Records[Index].Function,
+                Bar,
+                BarBase,
+                BarBase + BarLength - 1
+                );
+              Conflict = TRUE;
+            }
+          } else if (PostTransaction && IsTargetDescendant &&
+                     Address->SpecificFlag != EFI_ACPI_MEMORY_RESOURCE_SPECIFIC_FLAG_CACHEABLE_PREFETCHABLE) {
+            if (BarBase < LINUX_ROOTPORT7_MEM_BASE ||
+                BarBase + BarLength - 1 > LINUX_ROOTPORT7_MEM_END) {
+              Bar1LogPrint(
+                L"POST-AUDIT CHILD NON-PREFETCH BAR OUTSIDE ROOT PORT 7 WINDOW: %04x:%02x:%02x.%x BAR%u [0x%016Lx-0x%016Lx].\n",
+                Records[Index].Segment,
+                Records[Index].Bus,
+                Records[Index].Device,
+                Records[Index].Function,
+                Bar,
+                BarBase,
+                BarBase + BarLength - 1
+                );
+              Conflict = TRUE;
+            }
+          }
+
+          if (PostTransaction &&
+              (RangesOverlap(BarBase, BarLength,
+                             WINDOWS_CONFLICT_RANGE1_BASE,
+                             WINDOWS_CONFLICT_RANGE1_END - WINDOWS_CONFLICT_RANGE1_BASE + 1) ||
+               RangesOverlap(BarBase, BarLength,
+                             WINDOWS_CONFLICT_RANGE2_BASE,
+                             WINDOWS_CONFLICT_RANGE2_END - WINDOWS_CONFLICT_RANGE2_BASE + 1))) {
+            Bar1LogPrint(
+              L"WINDOWS-REPORTED RANGE COLLISION: PCI BAR at %04x:%02x:%02x.%x BAR%u [0x%016Lx-0x%016Lx] intersects a historically conflicting Windows resource range.\n",
+              Records[Index].Segment,
+              Records[Index].Bus,
+              Records[Index].Device,
+              Records[Index].Function,
+              Bar,
               BarBase,
-              BarLength,
-              AMD_TARGET_BAR0_BASE,
-              TargetLength
-              )) {
+              BarBase + BarLength - 1
+              );
+            Conflict = TRUE;
+          }
+
+          if (RangesOverlap (
+                BarBase,
+                BarLength,
+                AMD_TARGET_BAR0_BASE,
+                TargetLength
+                )) {
           Bar1LogPrint (
             L"CONFLICT PCI BAR: %04x:%02x:%02x.%x BAR%u [0x%016Lx-0x%016Lx] overlaps target aperture [0x%016Lx-0x%016Lx].\n",
             Records[Index].Segment,
@@ -1376,6 +1449,45 @@ AuditTargetApertureConflicts (
             AMD_TARGET_APERTURE_END
             );
           Conflict = TRUE;
+          }
+        } else if (PostTransaction &&
+                   Address->ResType == ACPI_ADDRESS_SPACE_TYPE_IO &&
+                   Address->AddrLen != 0 &&
+                   Address->AddrRangeMin <= MAX_UINT64 - (Address->AddrLen - 1)) {
+          IsTargetDescendant = (TargetBusRangeValid &&
+                                Records[Index].Segment == Records[TargetBridgeIndex].Segment &&
+                                Records[Index].Bus >= TargetSecondaryBus &&
+                                Records[Index].Bus <= TargetSubordinateBus);
+          if (RangesOverlap(Address->AddrRangeMin, Address->AddrLen, 0xD000, 0x1000)) {
+            if (IsTargetDescendant) {
+              if (Address->AddrRangeMin < 0xD000 ||
+                  Address->AddrRangeMin + Address->AddrLen - 1 > 0xDFFF) {
+                Bar1LogPrint(
+                  L"POST-AUDIT ROOT PORT 7 CHILD I/O BAR OUTSIDE D000-DFFF: %04x:%02x:%02x.%x BAR%u [0x%Lx-0x%Lx].\n",
+                  Records[Index].Segment,
+                  Records[Index].Bus,
+                  Records[Index].Device,
+                  Records[Index].Function,
+                  Bar,
+                  Address->AddrRangeMin,
+                  Address->AddrRangeMin + Address->AddrLen - 1
+                  );
+                Conflict = TRUE;
+              }
+            } else {
+              Bar1LogPrint(
+                L"WINDOWS-REPORTED I/O RANGE COLLISION: PCI I/O BAR at %04x:%02x:%02x.%x BAR%u [0x%Lx-0x%Lx] overlaps D000-DFFF.\n",
+                Records[Index].Segment,
+                Records[Index].Bus,
+                Records[Index].Device,
+                Records[Index].Function,
+                Bar,
+                Address->AddrRangeMin,
+                Address->AddrRangeMin + Address->AddrLen - 1
+                );
+              Conflict = TRUE;
+            }
+          }
         }
       }
 
@@ -1581,7 +1693,6 @@ AuditTargetApertureConflicts (
     }
 
     if (PostTransaction &&
-        Desc->Type != EfiMemoryMappedIO &&
         (RangesOverlap(DescBase, DescLength,
                        WINDOWS_CONFLICT_RANGE1_BASE,
                        WINDOWS_CONFLICT_RANGE1_END - WINDOWS_CONFLICT_RANGE1_BASE + 1) ||
