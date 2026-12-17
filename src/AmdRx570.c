@@ -384,12 +384,8 @@ AuditHostRootBridgeWindow (
             DescriptorBase = Address->AddrRangeMin;
             DescriptorEnd = Address->AddrRangeMax;
             if (DescriptorBase <= DescriptorEnd &&
-                RangesOverlap (
-                  DescriptorBase,
-                  DescriptorEnd - DescriptorBase + 1,
-                  AMD_TARGET_BAR0_BASE,
-                  TargetLength
-                  )) {
+                (DescriptorBase <= TargetEnd &&
+               AMD_TARGET_BAR0_BASE <= DescriptorEnd)) {
               if (IsTargetRoot) {
                 if (Address->AddrTranslationOffset != 0) {
                   Bar1LogPrint (
@@ -692,12 +688,8 @@ AuditTargetApertureConflicts (
     WindowBase = ((UINT64)(Window & 0x0000FFF0U)) << 16;
     WindowLimit = (((UINT64)((Window >> 16) & 0x0000FFF0U)) << 16) | 0xFFFFFULL;
     if (WindowBase <= WindowLimit &&
-        RangesOverlap (
-          WindowBase,
-          WindowLimit - WindowBase + 1,
-          AMD_TARGET_BAR0_BASE,
-          TargetLength
-          )) {
+        WindowBase <= AMD_TARGET_APERTURE_END &&
+        AMD_TARGET_BAR0_BASE <= WindowLimit) {
       Bar1LogPrint (
         L"CONFLICT PCI BRIDGE MEMORY WINDOW: %04x:%02x:%02x.%x [0x%016Lx-0x%016Lx] overlaps target aperture.\n",
         Records[Index].Segment,
@@ -751,12 +743,8 @@ AuditTargetApertureConflicts (
     }
 
     if (WindowBase <= WindowLimit &&
-        RangesOverlap (
-          WindowBase,
-          WindowLimit - WindowBase + 1,
-          AMD_TARGET_BAR0_BASE,
-          TargetLength
-          )) {
+        WindowBase <= AMD_TARGET_APERTURE_END &&
+        AMD_TARGET_BAR0_BASE <= WindowLimit) {
       Bar1LogPrint (
         L"CONFLICT PCI BRIDGE PREFETCH WINDOW: %04x:%02x:%02x.%x [0x%016Lx-0x%016Lx] overlaps target aperture.\n",
         Records[Index].Segment,
