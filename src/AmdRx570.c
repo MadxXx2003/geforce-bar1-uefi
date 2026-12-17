@@ -531,13 +531,17 @@ TargetRootBridgeCoversRange (
   EFI_ACPI_ADDRESS_SPACE_DESCRIPTOR *Address;
   BOOLEAN FoundTargetRoot;
   BOOLEAN EndFound;
+  BOOLEAN OtherRootConflict;
+  UINT64 DescriptorBase;
+  UINT64 DescriptorEnd;
 
-  if (Covered == NULL) {
+  if (Covered == NULL || RangeBase > RangeEnd) {
     return EFI_INVALID_PARAMETER;
   }
 
   *Covered = FALSE;
   FoundTargetRoot = FALSE;
+  OtherRootConflict = FALSE;
   RootHandles = NULL;
   RootCount = 0;
 
@@ -563,32 +567,45 @@ TargetRootBridgeCoversRange (
                     EFI_OPEN_PROTOCOL_GET_PROTOCOL
                     );
     if (EFI_ERROR(Status) || RootIo == NULL) {
-      continue;
-    }
-
-    if (RootIo->SegmentNumber != TargetBridge->Segment) {
-      gBS->CloseProtocol(RootHandles[Index], &gEfiPciRootBridgeIoProtocolGuid, ImageHandle, NULL);
-      continue;
+      Bar1LogPrint(L"WINDOWS RANGE REPAIR SKIPPED: cannot inspect every host root bridge.\n");
+      FreePool(RootHandles);
+      return EFI_NOT_READY;
     }
 
     Id = 0;
-    Status = RootIo->Pci.Read(
-                          RootIo,
-                          EfiPciWidthUint32,
-                          EFI_PCI_ADDRESS(TargetBridge->Bus, TargetBridge->Device, TargetBridge->Function, 0),
-                          1,
-                          &Id
-                          );
-    if (EFI_ERROR(Status) || (UINT16)Id != 0x8086 || (UINT16)(Id >> 16) != 0x340E) {
-      gBS->CloseProtocol(RootHandles[Index], &gEfiPciRootBridgeIoProtocolGuid, ImageHandle, NULL);
-      continue;
+    if (RootIo->SegmentNumber == TargetBridge->Segment) {
+      Status = RootIo->Pci.Read(
+                            RootIo,
+                            EfiPciWidthUint32,
+                            EFI_PCI_ADDRESS(
+                              TargetBridge->Bus,
+                              TargetBridge->Device,
+                              TargetBridge->Function,
+                              0
+                              ),
+                            1,
+                            &Id
+                            );
+    } else {
+      Status = EFI_NOT_FOUND;
     }
 
-    FoundTargetRoot = TRUE;
+    if (!EFI_ERROR(Status) &&
+        (UINT16)Id == 0x8086 &&
+        (UINT16)(Id >> 16) == 0x340E) {
+      FoundTargetRoot = TRUE;
+    }
+
     Resources = NULL;
     Status = RootIo->Configuration(RootIo, &Resources);
     if (EFI_ERROR(Status) || Resources == NULL) {
-      gBS->CloseProtocol(RootHandles[Index], &gEfiPciRootBridgeIoProtocolGuid, ImageHandle, NULL);
+      gBS->CloseProtocol(
+             RootHandles[Index],
+             &gEfiPciRootBridgeIoProtocolGuid,
+             ImageHandle,
+             NULL
+             );
+      Bar1LogPrint(L"WINDOWS RANGE REPAIR SKIPPED: host root bridge configuration is unreadable.\n");
       FreePool(RootHandles);
       return EFI_NOT_READY;
     }
@@ -609,12 +626,52 @@ TargetRootBridgeCoversRange (
           }
 
           Address = (EFI_ACPI_ADDRESS_SPACE_DESCRIPTOR *)Cursor;
+          DescriptorBase = Address->AddrRangeMin;
+          DescriptorEnd = Address->AddrRangeMax;
+
           if (Address->ResType == ACPI_ADDRESS_SPACE_TYPE_MEM &&
-              Address->AddrTranslationOffset == 0 &&
-              Address->AddrSpaceGranularity >= 32 &&
-              Address->AddrRangeMin <= RangeBase &&
-              Address->AddrRangeMax >= RangeEnd) {
-            *Covered = TRUE;
+              DescriptorBase <= DescriptorEnd &&
+              RangesOverlap(
+                DescriptorBase,
+                DescriptorEnd - DescriptorBase + 1,
+                RangeBase,
+                RangeEnd - RangeBase + 1
+                )) {
+            if (FoundTargetRoot) {
+              if (Address->AddrTranslationOffset == 0 &&
+                  Address->AddrSpaceGranularity >= 32 &&
+                  DescriptorBase <= RangeBase &&
+                  DescriptorEnd >= RangeEnd &&
+                  Address->AddrLen >= RangeEnd - RangeBase + 1) {
+                *Covered = TRUE;
+              }
+            } else {
+              Bar1LogPrint(
+                L"WINDOWS RANGE REPAIR SKIPPED: another host root bridge (segment %u) already advertises memory [0x%016Lx-0x%016Lx] overlapping F7C00000-F7DFFFFF.\n",
+                RootIo->SegmentNumber,
+                DescriptorBase,
+                DescriptorEnd
+                );
+              OtherRootConflict = TRUE;
+            }
+          }
+
+          if (Address->ResType == ACPI_ADDRESS_SPACE_TYPE_IO &&
+              DescriptorBase <= DescriptorEnd &&
+              RangesOverlap(
+                DescriptorBase,
+                DescriptorEnd - DescriptorBase + 1,
+                0xD000,
+                0x1000
+                ) &&
+              !FoundTargetRoot) {
+            Bar1LogPrint(
+              L"WINDOWS I/O RANGE COLLISION: another host root bridge (segment %u) advertises I/O [0x%Lx-0x%Lx] overlapping D000-DFFF.\n",
+              RootIo->SegmentNumber,
+              DescriptorBase,
+              DescriptorEnd
+              );
+            OtherRootConflict = TRUE;
           }
         }
 
@@ -624,16 +681,29 @@ TargetRootBridgeCoversRange (
       }
     }
 
-    gBS->CloseProtocol(RootHandles[Index], &gEfiPciRootBridgeIoProtocolGuid, ImageHandle, NULL);
+    gBS->CloseProtocol(
+           RootHandles[Index],
+           &gEfiPciRootBridgeIoProtocolGuid,
+           ImageHandle,
+           NULL
+           );
+
     if (!EndFound) {
+      Bar1LogPrint(L"WINDOWS RANGE REPAIR SKIPPED: malformed or unterminated root-bridge descriptor list.\n");
       FreePool(RootHandles);
       return EFI_COMPROMISED_DATA;
     }
-    break;
   }
 
   FreePool(RootHandles);
-  return FoundTargetRoot ? EFI_SUCCESS : EFI_NOT_FOUND;
+
+  if (!FoundTargetRoot) {
+    return EFI_NOT_FOUND;
+  }
+  if (OtherRootConflict) {
+    return EFI_ACCESS_DENIED;
+  }
+  return EFI_SUCCESS;
 }
 
 STATIC
