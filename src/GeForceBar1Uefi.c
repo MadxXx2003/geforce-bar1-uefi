@@ -47,7 +47,7 @@ UefiMain(
     Bar1LogPrint(L"Windows chain-loading skipped because the PCI transaction failed.\n");
     Bar1LogStatus(L"AMD RX 570 transaction failed", Status);
   } else {
-    Bar1LogEvent(L"AMD PCI remap transaction passed; GOP framebuffer address is diagnostic-only");
+    Bar1LogEvent(L"AMD PCI remap transaction passed; GOP is not yet independently validated");
     Bar1LogEvent(L"Starting Windows Boot Manager with the relocated RX 570 BARs");
     Status = BootWindows(ImageHandle);
     if (EFI_ERROR(Status)) {
