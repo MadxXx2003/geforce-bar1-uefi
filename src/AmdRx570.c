@@ -641,7 +641,7 @@ TargetRootBridgeCoversRange (
                 )) {
             if (IsTargetRoot) {
               if (Address->AddrTranslationOffset == 0 &&
-                  Address->AddrSpaceGranularity >= 64 &&
+                  Address->AddrSpaceGranularity >= 32 &&
                   DescriptorBase <= RangeBase &&
                   DescriptorEnd >= RangeEnd &&
                   Address->AddrLen >= RangeEnd - RangeBase + 1) {
