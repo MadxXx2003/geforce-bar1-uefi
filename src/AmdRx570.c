@@ -480,6 +480,463 @@ AuditHostRootBridgeWindow (
   return Conflict ? EFI_ACCESS_DENIED : EFI_SUCCESS;
 }
 
+
+#define WINDOWS_CONFLICT_RANGE1_BASE  0x00000000DBF00000ULL
+#define WINDOWS_CONFLICT_RANGE1_END   0x00000000DEFFFFFFULL
+#define WINDOWS_CONFLICT_RANGE2_BASE  0x00000000DF000000ULL
+#define WINDOWS_CONFLICT_RANGE2_END   0x00000000DFFFFFFFULL
+#define WINDOWS_ROOTPORT7_OLD_MEM_BASE  0x00000000DFD00000ULL
+#define WINDOWS_ROOTPORT7_OLD_MEM_END   0x00000000DFFFFFFFULL
+#define LINUX_ROOTPORT7_MEM_BASE        0x00000000F7C00000ULL
+#define LINUX_ROOTPORT7_MEM_END         0x00000000F7DFFFFFULL
+#define LINUX_ROOTPORT7_MEM_REG         0xF7D0F7C0U
+#define WINDOWS_ROOTPORT7_OLD_MEM_REG   0xDFF0DFD0U
+
+STATIC
+EFI_STATUS
+TargetRootBridgeCoversRange (
+  IN EFI_HANDLE ImageHandle,
+  IN AMD_PCI_RECORD *TargetBridge,
+  IN UINT64 RangeBase,
+  IN UINT64 RangeEnd,
+  OUT BOOLEAN *Covered
+  )
+{
+  EFI_STATUS Status;
+  EFI_HANDLE *RootHandles;
+  UINTN RootCount;
+  UINTN Index;
+  EFI_PCI_ROOT_BRIDGE_IO_PROTOCOL *RootIo;
+  UINT32 Id;
+  VOID *Resources;
+  UINT8 *Cursor;
+  UINT16 DescriptorLength;
+  UINTN Guard;
+  EFI_ACPI_ADDRESS_SPACE_DESCRIPTOR *Address;
+  BOOLEAN FoundTargetRoot;
+  BOOLEAN EndFound;
+
+  if (Covered == NULL) {
+    return EFI_INVALID_PARAMETER;
+  }
+
+  *Covered = FALSE;
+  FoundTargetRoot = FALSE;
+  RootHandles = NULL;
+  RootCount = 0;
+
+  Status = gBS->LocateHandleBuffer(
+                  ByProtocol,
+                  &gEfiPciRootBridgeIoProtocolGuid,
+                  NULL,
+                  &RootCount,
+                  &RootHandles
+                  );
+  if (EFI_ERROR(Status) || RootCount == 0) {
+    return EFI_NOT_READY;
+  }
+
+  for (Index = 0; Index < RootCount; Index++) {
+    RootIo = NULL;
+    Status = gBS->OpenProtocol(
+                    RootHandles[Index],
+                    &gEfiPciRootBridgeIoProtocolGuid,
+                    (VOID **)&RootIo,
+                    ImageHandle,
+                    NULL,
+                    EFI_OPEN_PROTOCOL_GET_PROTOCOL
+                    );
+    if (EFI_ERROR(Status) || RootIo == NULL) {
+      continue;
+    }
+
+    if (RootIo->SegmentNumber != TargetBridge->Segment) {
+      gBS->CloseProtocol(RootHandles[Index], &gEfiPciRootBridgeIoProtocolGuid, ImageHandle, NULL);
+      continue;
+    }
+
+    Id = 0;
+    Status = RootIo->Pci.Read(
+                          RootIo,
+                          EfiPciWidthUint32,
+                          EFI_PCI_ADDRESS(TargetBridge->Bus, TargetBridge->Device, TargetBridge->Function, 0),
+                          1,
+                          &Id
+                          );
+    if (EFI_ERROR(Status) || (UINT16)Id != 0x8086 || (UINT16)(Id >> 16) != 0x340E) {
+      gBS->CloseProtocol(RootHandles[Index], &gEfiPciRootBridgeIoProtocolGuid, ImageHandle, NULL);
+      continue;
+    }
+
+    FoundTargetRoot = TRUE;
+    Resources = NULL;
+    Status = RootIo->Configuration(RootIo, &Resources);
+    if (EFI_ERROR(Status) || Resources == NULL) {
+      gBS->CloseProtocol(RootHandles[Index], &gEfiPciRootBridgeIoProtocolGuid, ImageHandle, NULL);
+      FreePool(RootHandles);
+      return EFI_NOT_READY;
+    }
+
+    Cursor = (UINT8 *)Resources;
+    EndFound = FALSE;
+    for (Guard = 0; Guard < 256; Guard++) {
+      if (*Cursor == ACPI_END_TAG_DESCRIPTOR) {
+        EndFound = TRUE;
+        break;
+      }
+
+      if ((*Cursor & 0x80U) != 0) {
+        DescriptorLength = (UINT16)(Cursor[1] | ((UINT16)Cursor[2] << 8));
+        if (*Cursor == ACPI_QWORD_ADDRESS_SPACE_DESCRIPTOR) {
+          if (DescriptorLength != sizeof(EFI_ACPI_ADDRESS_SPACE_DESCRIPTOR) - 3) {
+            break;
+          }
+
+          Address = (EFI_ACPI_ADDRESS_SPACE_DESCRIPTOR *)Cursor;
+          if (Address->ResType == ACPI_ADDRESS_SPACE_TYPE_MEM &&
+              Address->AddrTranslationOffset == 0 &&
+              Address->AddrSpaceGranularity >= 32 &&
+              Address->AddrRangeMin <= RangeBase &&
+              Address->AddrRangeMax >= RangeEnd) {
+            *Covered = TRUE;
+          }
+        }
+
+        Cursor += 3 + DescriptorLength;
+      } else {
+        Cursor += 1 + (*Cursor & 0x07U);
+      }
+    }
+
+    gBS->CloseProtocol(RootHandles[Index], &gEfiPciRootBridgeIoProtocolGuid, ImageHandle, NULL);
+    if (!EndFound) {
+      FreePool(RootHandles);
+      return EFI_COMPROMISED_DATA;
+    }
+    break;
+  }
+
+  FreePool(RootHandles);
+  return FoundTargetRoot ? EFI_SUCCESS : EFI_NOT_FOUND;
+}
+
+STATIC
+EFI_STATUS
+TryRepairRootPort7MemoryWindow (
+  IN EFI_HANDLE ImageHandle,
+  IN AMD_PCI_RECORD *Records,
+  IN UINTN Count,
+  IN UINTN TargetGpuIndex,
+  IN UINTN TargetBridgeIndex,
+  OUT UINT32 *OriginalWindow,
+  OUT BOOLEAN *Changed
+  )
+{
+  EFI_STATUS Status;
+  UINT32 CurrentWindow;
+  UINT32 BusNumbers;
+  UINT8 Secondary;
+  UINT8 Subordinate;
+  BOOLEAN ParentCoversLinuxRange;
+  UINTN Index;
+  UINTN Bar;
+  UINTN BarCount;
+  UINT32 RawBar;
+  BOOLEAN SkipBar;
+  UINT64 BarBase;
+  UINT64 BarLength;
+  UINT64 BarEnd;
+  UINT64 Supports;
+  VOID *Resources;
+  EFI_ACPI_ADDRESS_SPACE_DESCRIPTOR *Address;
+  UINT32 OtherWindow;
+  UINT64 OtherBase;
+  UINT64 OtherEnd;
+  UINT64 MapSize;
+  EFI_MEMORY_DESCRIPTOR *Map;
+  UINTN MapKey;
+  UINTN DescSize;
+  UINT32 DescVersion;
+  UINTN Offset;
+  EFI_MEMORY_DESCRIPTOR *Desc;
+  UINT64 DescEnd;
+
+  if (OriginalWindow == NULL || Changed == NULL) {
+    return EFI_INVALID_PARAMETER;
+  }
+
+  *OriginalWindow = 0;
+  *Changed = FALSE;
+
+  Status = Read32(Records[TargetBridgeIndex].PciIo, 0x20, &CurrentWindow);
+  if (EFI_ERROR(Status)) {
+    return Status;
+  }
+  *OriginalWindow = CurrentWindow;
+
+  if (CurrentWindow == LINUX_ROOTPORT7_MEM_REG) {
+    Bar1LogPrint(L"Root Port 7 non-prefetchable window already matches Linux: F7C00000-F7DFFFFF.\n");
+    return EFI_SUCCESS;
+  }
+
+  if (CurrentWindow != WINDOWS_ROOTPORT7_OLD_MEM_REG) {
+    UINT64 CurrentBase;
+    UINT64 CurrentEnd;
+
+    CurrentBase = ((UINT64)(CurrentWindow & 0x0000FFF0U)) << 16;
+    CurrentEnd = (((UINT64)((CurrentWindow >> 16) & 0x0000FFF0U)) << 16) | 0xFFFFFULL;
+    if (CurrentBase <= CurrentEnd &&
+        CurrentBase <= WINDOWS_CONFLICT_RANGE2_END &&
+        WINDOWS_CONFLICT_RANGE2_BASE <= CurrentEnd) {
+      Bar1LogPrint(
+        L"Windows-reported low-memory range is still programmed in Root Port 7 (0x%08x => 0x%08Lx-0x%08Lx); no safe known replacement pattern matches, so it will not be guessed.\n",
+        CurrentWindow,
+        CurrentBase,
+        CurrentEnd
+        );
+    }
+    return EFI_SUCCESS;
+  }
+
+  //
+  // We only repair the exact Windows-reported DFD00000-DFFFFFFF encoding.
+  // The replacement is Linux's observed 2-MiB non-prefetchable window.
+  //
+  Status = Read32(Records[TargetBridgeIndex].PciIo, PCI_CFG_BUS_NUMBERS, &BusNumbers);
+  if (EFI_ERROR(Status)) {
+    return Status;
+  }
+  Secondary = (UINT8)((BusNumbers >> 8) & 0xFF);
+  Subordinate = (UINT8)((BusNumbers >> 16) & 0xFF);
+
+  Status = TargetRootBridgeCoversRange(
+             ImageHandle,
+             &Records[TargetBridgeIndex],
+             LINUX_ROOTPORT7_MEM_BASE,
+             LINUX_ROOTPORT7_MEM_END,
+             &ParentCoversLinuxRange
+             );
+  if (EFI_ERROR(Status) || !ParentCoversLinuxRange) {
+    Bar1LogPrint(
+      L"WINDOWS RANGE REPAIR SKIPPED: host root bridge does not prove coverage of Linux Root Port 7 range F7C00000-F7DFFFFF.\n"
+      );
+    return EFI_SUCCESS;
+  }
+
+  //
+  // Every non-prefetchable BAR behind 00:07.0 must remain fully inside the
+  // replacement 2-MiB window. No BAR belonging to another branch may occupy
+  // that range.
+  //
+  for (Index = 0; Index < Count; Index++) {
+    if (Records[Index].PciIo == NULL) {
+      continue;
+    }
+
+    if (Records[Index].HeaderType == PCI_HEADER_TYPE_BRIDGE) {
+      BarCount = 2;
+    } else if (Records[Index].HeaderType == 0) {
+      BarCount = 6;
+    } else {
+      continue;
+    }
+
+    SkipBar = FALSE;
+    for (Bar = 0; Bar < BarCount; Bar++) {
+      if (SkipBar) {
+        SkipBar = FALSE;
+        continue;
+      }
+
+      if (EFI_ERROR(Read32(Records[Index].PciIo, 0x10 + (Bar * 4), &RawBar))) {
+        Bar1LogPrint(L"WINDOWS RANGE REPAIR SKIPPED: unable to inspect BARs for 32-bit memory-window validation.\n");
+        return EFI_SUCCESS;
+      }
+
+      if ((RawBar & 1U) == 0 &&
+          RawBar != 0 &&
+          RawBar != 0xFFFFFFFFU &&
+          ((RawBar >> 1) & 0x3U) == 2U) {
+        SkipBar = TRUE;
+      }
+
+      Resources = NULL;
+      Supports = 0;
+      Status = Records[Index].PciIo->GetBarAttributes(
+                                      Records[Index].PciIo,
+                                      (UINT8)Bar,
+                                      &Supports,
+                                      &Resources
+                                      );
+      if (Status == EFI_UNSUPPORTED) {
+        continue;
+      }
+      if (EFI_ERROR(Status) || Resources == NULL) {
+        Bar1LogPrint(L"WINDOWS RANGE REPAIR SKIPPED: incomplete BAR inventory prevents a safe move.\n");
+        if (Resources != NULL) {
+          FreePool(Resources);
+        }
+        return EFI_SUCCESS;
+      }
+
+      Address = (EFI_ACPI_ADDRESS_SPACE_DESCRIPTOR *)Resources;
+      if (Address->Desc != ACPI_ADDRESS_SPACE_DESCRIPTOR ||
+          Address->Len < sizeof(EFI_ACPI_ADDRESS_SPACE_DESCRIPTOR) - 3) {
+        FreePool(Resources);
+        Bar1LogPrint(L"WINDOWS RANGE REPAIR SKIPPED: malformed BAR resource descriptor.\n");
+        return EFI_SUCCESS;
+      }
+
+      if (Address->ResType == ACPI_ADDRESS_SPACE_TYPE_MEM &&
+          Address->AddrLen != 0 &&
+          Address->AddrRangeMin <= MAX_UINT64 - (Address->AddrLen - 1)) {
+        BarBase = Address->AddrRangeMin;
+        BarLength = Address->AddrLen;
+        BarEnd = BarBase + BarLength - 1;
+
+        if (Index == TargetGpuIndex) {
+          // The RX 570 BAR0/BAR2 are prefetchable and do not use this window.
+        } else if (Records[Index].Segment == Records[TargetBridgeIndex].Segment &&
+                   Records[Index].Bus >= Secondary &&
+                   Records[Index].Bus <= Subordinate) {
+          if ((Address->SpecificFlag & EFI_ACPI_MEMORY_RESOURCE_SPECIFIC_FLAG_CACHEABLE_PREFETCHABLE) !=
+                EFI_ACPI_MEMORY_RESOURCE_SPECIFIC_FLAG_CACHEABLE_PREFETCHABLE &&
+              (BarBase < LINUX_ROOTPORT7_MEM_BASE || BarEnd > LINUX_ROOTPORT7_MEM_END)) {
+            FreePool(Resources);
+            Bar1LogPrint(
+              L"WINDOWS RANGE REPAIR SKIPPED: downstream non-prefetchable BAR%u at %04x:%02x:%02x.%x lies outside Linux window F7C00000-F7DFFFFF.\n",
+              Bar,
+              Records[Index].Segment,
+              Records[Index].Bus,
+              Records[Index].Device,
+              Records[Index].Function
+              );
+            return EFI_SUCCESS;
+          }
+        } else if (RangesOverlap(
+                     BarBase,
+                     BarLength,
+                     LINUX_ROOTPORT7_MEM_BASE,
+                     LINUX_ROOTPORT7_MEM_END - LINUX_ROOTPORT7_MEM_BASE + 1
+                     )) {
+          FreePool(Resources);
+          Bar1LogPrint(
+            L"WINDOWS RANGE REPAIR SKIPPED: unrelated PCI BAR at %04x:%02x:%02x.%x already occupies Linux window F7C00000-F7DFFFFF.\n",
+            Records[Index].Segment,
+            Records[Index].Bus,
+            Records[Index].Device,
+            Records[Index].Function
+            );
+          return EFI_SUCCESS;
+        }
+      }
+
+      FreePool(Resources);
+    }
+  }
+
+  //
+  // Do not collide with a different downstream PCI bridge's forwarding
+  // window. The host root bridge was checked separately above.
+  //
+  for (Index = 0; Index < Count; Index++) {
+    if (Records[Index].PciIo == NULL ||
+        Records[Index].HeaderType != PCI_HEADER_TYPE_BRIDGE ||
+        Index == TargetBridgeIndex) {
+      continue;
+    }
+
+    if (EFI_ERROR(Read32(Records[Index].PciIo, 0x20, &OtherWindow))) {
+      Bar1LogPrint(L"WINDOWS RANGE REPAIR SKIPPED: unable to inspect sibling bridge memory windows.\n");
+      return EFI_SUCCESS;
+    }
+
+    OtherBase = ((UINT64)(OtherWindow & 0x0000FFF0U)) << 16;
+    OtherEnd = (((UINT64)((OtherWindow >> 16) & 0x0000FFF0U)) << 16) | 0xFFFFFULL;
+    if (OtherBase <= OtherEnd &&
+        RangesOverlap(
+          OtherBase,
+          OtherEnd - OtherBase + 1,
+          LINUX_ROOTPORT7_MEM_BASE,
+          LINUX_ROOTPORT7_MEM_END - LINUX_ROOTPORT7_MEM_BASE + 1
+          )) {
+      Bar1LogPrint(L"WINDOWS RANGE REPAIR SKIPPED: another PCI bridge overlaps Linux memory window F7C00000-F7DFFFFF.\n");
+      return EFI_SUCCESS;
+    }
+  }
+
+  //
+  // Existing RAM, firmware allocations, and reserved areas must not occupy
+  // the replacement range. An EfiMemoryMappedIO descriptor is acceptable
+  // only because the target root bridge resource window above covers it.
+  //
+  Map = NULL;
+  MapSize = 0;
+  DescSize = 0;
+  Status = gBS->GetMemoryMap(&MapSize, NULL, &MapKey, &DescSize, &DescVersion);
+  if (Status != EFI_BUFFER_TOO_SMALL || DescSize < sizeof(EFI_MEMORY_DESCRIPTOR)) {
+    Bar1LogPrint(L"WINDOWS RANGE REPAIR SKIPPED: UEFI memory map is unavailable.\n");
+    return EFI_SUCCESS;
+  }
+  MapSize += DescSize * 8;
+  Status = gBS->AllocatePool(EfiLoaderData, (UINTN)MapSize, (VOID **)&Map);
+  if (EFI_ERROR(Status) || Map == NULL) {
+    Bar1LogPrint(L"WINDOWS RANGE REPAIR SKIPPED: cannot allocate UEFI memory-map snapshot.\n");
+    return EFI_SUCCESS;
+  }
+  {
+    UINTN ActualMapSize = (UINTN)MapSize;
+    Status = gBS->GetMemoryMap(&ActualMapSize, Map, &MapKey, &DescSize, &DescVersion);
+    if (EFI_ERROR(Status)) {
+      gBS->FreePool(Map);
+      Bar1LogPrint(L"WINDOWS RANGE REPAIR SKIPPED: cannot read UEFI memory map.\n");
+      return EFI_SUCCESS;
+    }
+    for (Offset = 0; Offset + DescSize <= ActualMapSize; Offset += DescSize) {
+      Desc = (EFI_MEMORY_DESCRIPTOR *)((UINT8 *)Map + Offset);
+      if (Desc->Type == EfiMemoryMappedIOPortSpace ||
+          Desc->NumberOfPages == 0 ||
+          Desc->NumberOfPages > (MAX_UINT64 / EFI_PAGE_SIZE) ||
+          Desc->PhysicalStart > MAX_UINT64 - ((UINT64)Desc->NumberOfPages * EFI_PAGE_SIZE - 1)) {
+        continue;
+      }
+      DescEnd = Desc->PhysicalStart + ((UINT64)Desc->NumberOfPages * EFI_PAGE_SIZE) - 1;
+      if (Desc->Type != EfiMemoryMappedIO &&
+          RangesOverlap(
+            Desc->PhysicalStart,
+            DescEnd - Desc->PhysicalStart + 1,
+            LINUX_ROOTPORT7_MEM_BASE,
+            LINUX_ROOTPORT7_MEM_END - LINUX_ROOTPORT7_MEM_BASE + 1
+            )) {
+        gBS->FreePool(Map);
+        Bar1LogPrint(L"WINDOWS RANGE REPAIR SKIPPED: UEFI memory descriptor type=%u occupies Linux window F7C00000-F7DFFFFF.\n", Desc->Type);
+        return EFI_SUCCESS;
+      }
+    }
+  }
+  gBS->FreePool(Map);
+
+  Status = Write32(
+             Records[TargetBridgeIndex].PciIo,
+             0x20,
+             LINUX_ROOTPORT7_MEM_REG
+             );
+  if (EFI_ERROR(Status)) {
+    Bar1LogPrint(L"WINDOWS RANGE REPAIR FAILED: could not write Linux memory window (%r).\n", Status);
+    return Status;
+  }
+
+  Status = Read32(Records[TargetBridgeIndex].PciIo, 0x20, &OtherWindow);
+  if (EFI_ERROR(Status) || OtherWindow != LINUX_ROOTPORT7_MEM_REG) {
+    Bar1LogPrint(L"WINDOWS RANGE REPAIR FAILED: memory window readback=%08x expected=%08x.\n", OtherWindow, LINUX_ROOTPORT7_MEM_REG);
+    return EFI_DEVICE_ERROR;
+  }
+
+  *Changed = TRUE;
+  Bar1LogPrint(L"WINDOWS RANGE REPAIR APPLIED: Root Port 7 non-prefetchable window moved from DFD00000-DFFFFFFF to Linux's F7C00000-F7DFFFFF.\n");
+  return EFI_SUCCESS;
+}
+
 STATIC
 EFI_STATUS
 AuditTargetApertureConflicts (
