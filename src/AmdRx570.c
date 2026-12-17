@@ -1510,25 +1510,11 @@ AuditTargetApertureConflicts (
                                 Records[Index].Segment == Records[TargetBridgeIndex].Segment &&
                                 Records[Index].Bus >= TargetSecondaryBus &&
                                 Records[Index].Bus <= TargetSubordinateBus);
-          if (RangesOverlap(Address->AddrRangeMin, Address->AddrLen, 0xD000, 0x1000)) {
-            if (IsTargetDescendant) {
-              if (Address->AddrRangeMin < 0xD000 ||
-                  Address->AddrRangeMin + Address->AddrLen - 1 > 0xDFFF) {
-                Bar1LogPrint(
-                  L"POST-AUDIT ROOT PORT 7 CHILD I/O BAR OUTSIDE D000-DFFF: %04x:%02x:%02x.%x BAR%u [0x%Lx-0x%Lx].\n",
-                  Records[Index].Segment,
-                  Records[Index].Bus,
-                  Records[Index].Device,
-                  Records[Index].Function,
-                  Bar,
-                  Address->AddrRangeMin,
-                  Address->AddrRangeMin + Address->AddrLen - 1
-                  );
-                Conflict = TRUE;
-              }
-            } else {
+          if (IsTargetDescendant) {
+            if (Address->AddrRangeMin < 0xD000 ||
+                Address->AddrRangeMin + Address->AddrLen - 1 > 0xDFFF) {
               Bar1LogPrint(
-                L"WINDOWS-REPORTED I/O RANGE COLLISION: PCI I/O BAR at %04x:%02x:%02x.%x BAR%u [0x%Lx-0x%Lx] overlaps D000-DFFF.\n",
+                L"POST-AUDIT ROOT PORT 7 CHILD I/O BAR OUTSIDE D000-DFFF: %04x:%02x:%02x.%x BAR%u [0x%Lx-0x%Lx].\n",
                 Records[Index].Segment,
                 Records[Index].Bus,
                 Records[Index].Device,
@@ -1539,6 +1525,18 @@ AuditTargetApertureConflicts (
                 );
               Conflict = TRUE;
             }
+          } else if (RangesOverlap(Address->AddrRangeMin, Address->AddrLen, 0xD000, 0x1000)) {
+            Bar1LogPrint(
+              L"WINDOWS-REPORTED I/O RANGE COLLISION: PCI I/O BAR at %04x:%02x:%02x.%x BAR%u [0x%Lx-0x%Lx] overlaps D000-DFFF.\n",
+              Records[Index].Segment,
+              Records[Index].Bus,
+              Records[Index].Device,
+              Records[Index].Function,
+              Bar,
+              Address->AddrRangeMin,
+              Address->AddrRangeMin + Address->AddrLen - 1
+              );
+            Conflict = TRUE;
           }
         }
       }
