@@ -502,10 +502,9 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
     }
 
     // Query VBE while Clover's original GOP and the RX 570's original BAR
-    // mapping are still intact. DisconnectController()->Stop() discards
-    // Clover's active mode state, and moving BAR0 can invalidate legacy VBE
-    // mode queries. This probe is read-only and translates the reported LFB
-    // address to the planned BAR0 location for the future project-owned GOP.
+    // mapping are still intact. This probe is read-only and translates the
+    // reported LFB address to the planned BAR0 location for future GOP work.
+    // The existing Clover GOP remains connected throughout this transaction.
     VbeStatus = ProbeAmdVbeModes(0x00000000E0000000ULL,
                                  0x0000000010000000ULL,
                                  AMD_TARGET_BAR0_BASE,
