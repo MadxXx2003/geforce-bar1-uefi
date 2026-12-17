@@ -10,6 +10,7 @@
 #include <Library/UefiLib.h>
 #include <Library/UefiBootServicesTableLib.h>
 #include "Bar1Log.h"
+#include "WindowsBoot.h"
 
 EFI_STATUS
 EFIAPI
@@ -40,10 +41,16 @@ UefiMain(
     Bar1LogPrint(L"AMD PCI remap transaction failed: %r\n", Status);
     Bar1LogStatus(L"AMD RX 570 transaction failed", Status);
   } else {
-    Bar1LogEvent(L"AMD PCI remap transaction passed");
+    Bar1LogEvent(L"AMD PCI remap and post-transaction resource audit passed");
+    Bar1LogEvent(L"Starting Windows Boot Manager from UEFI BootOrder");
+    Status = WindowsBootChainload(ImageHandle);
+    if (EFI_ERROR(Status)) {
+      Bar1LogStatus(L"Windows Boot Manager chainload failed or returned", Status);
+    } else {
+      Bar1LogEvent(L"Windows Boot Manager returned successfully");
+    }
   }
 
-  Bar1LogEvent(L"Returning to Clover; no operating-system chainload will be attempted");
   Bar1LogClose();
   return Status;
 }
