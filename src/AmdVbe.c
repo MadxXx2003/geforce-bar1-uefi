@@ -292,7 +292,7 @@ ProbeAmdVbeModes(
 
   Status = AllocateLowPages(StubPages, &StubAddress);
   if (EFI_ERROR(Status)) {
-    Bar1LogPrint(L"AMD VBE: could not allocate low-memory INT 10h stub: %r\\n", Status);
+    Bar1LogPrint(L"AMD VBE: could not allocate low-memory INT 10h stub: %r\n", Status);
     goto Done;
   }
   Int10Stub = (UINT8 *)(UINTN)StubAddress;
@@ -357,7 +357,7 @@ ProbeAmdVbeModes(
     Status = CallVbe(&Thunk, AMD_VBE_FUNCTION_MODE_INFO, ModeNumber,
                      ModeAddress, StubAddress, &Registers);
     if (EFI_ERROR(Status)) {
-      Bar1LogPrint(L"AMD VBE: mode 0x%04x info query failed: %r\\n",
+      Bar1LogPrint(L"AMD VBE: mode 0x%04x info query failed: %r\n",
                    ModeNumber, Status);
       continue;
     }
