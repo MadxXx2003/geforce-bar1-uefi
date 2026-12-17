@@ -371,7 +371,9 @@ GopBlt(EFI_GRAPHICS_OUTPUT_PROTOCOL *This,
   P = RX_PRIVATE_FROM_GOP(This);
   M = P->Current;
   if (M == NULL) return EFI_NOT_READY;
-  if (Operation != EfiBltVideoToBltBuffer && BltBuffer == NULL)
+  if ((Operation == EfiBltVideoToBltBuffer ||
+       Operation == EfiBltBufferToVideo ||
+       Operation == EfiBltVideoFill) && BltBuffer == NULL)
     return EFI_INVALID_PARAMETER;
   if (Delta == 0) Delta = Width * sizeof(*BltBuffer);
   if ((Delta & 3) != 0 || Delta < Width * sizeof(*BltBuffer))
@@ -393,7 +395,11 @@ GopBlt(EFI_GRAPHICS_OUTPUT_PROTOCOL *This,
     Temp = AllocatePool(Width * sizeof(*Temp));
     if (Temp == NULL) return EFI_OUT_OF_RESOURCES;
     for (Row = 0; Row < Width; ++Row) Temp[Row] = Fill;
-    Status = WritePixels(P, M, DestinationX, DestinationY, Width, Height, Temp, Width * 4);
+    for (Row = 0; Row < Height; ++Row) {
+      Status = WritePixels(P, M, DestinationX, DestinationY + Row,
+                           Width, 1, Temp, Width * 4);
+      if (EFI_ERROR(Status)) break;
+    }
     FreePool(Temp);
     return Status;
   }
