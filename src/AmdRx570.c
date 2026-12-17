@@ -647,7 +647,7 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
       goto Rollback;
     }
 
-    Bar1LogPrint(L"TRANSACTION PASS: RX 570 BAR0=4GiB at 0x%016Lx, BAR2 at 0x%016Lx; Clover GOP freshly recreated and verified.\n",
+    Bar1LogPrint(L"PCI TRANSACTION PASS: RX 570 BAR0=4GiB at 0x%016Lx, BAR2 at 0x%016Lx; PCI register readback passed. GOP usability is a separate, unverified result.\n",
           AMD_TARGET_BAR0_BASE, AMD_TARGET_BAR2_BASE);
     Bar1LogPrint(L"WARNING: Clover/Windows ACPI resource descriptions have not been rewritten; validate Windows enumeration before normal use.\n");
     Status = EFI_SUCCESS;
