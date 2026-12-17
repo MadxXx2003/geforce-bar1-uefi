@@ -95,7 +95,7 @@ FindRebarBar0(
         Header == 0xFFFFFFFF) {
       break;
     }
-    Bar1LogPrint(L"  PCIe ExtCap offset=0x%03x id=0x%04x version=%u next=0x%03x\\n",
+    Bar1LogPrint(L"  PCIe ExtCap offset=0x%03x id=0x%04x version=%u next=0x%03x\n",
           Offset, Header & 0xFFFF, (Header >> 16) & 0xF, (Header >> 20) & 0xFFF);
     if ((Header & 0xFFFF) == PCI_EXT_CAP_ID_REBAR) {
       if (EFI_ERROR(Read32(PciIo, Offset + 4, &Cap)) ||
@@ -111,7 +111,7 @@ FindRebarBar0(
       Count = ((Ctrl >> 5) & 0x7) + 1;
       if (Count > 6) return EFI_COMPROMISED_DATA;
 
-      Bar1LogPrint(L"  ReBAR capability has %u BAR entries\\n", Count);
+      Bar1LogPrint(L"  ReBAR capability has %u BAR entries\n", Count);
       for (Entry = 0; Entry < Count; Entry++) {
         if (Entry == 0) {
           if (EFI_ERROR(Read32(PciIo, Offset + 4, &Cap)) ||
@@ -124,7 +124,7 @@ FindRebarBar0(
             return EFI_DEVICE_ERROR;
           }
         }
-        Bar1LogPrint(L"    ReBAR entry[%u] BAR=%u supported=0x%06x currentSelector=%u\\n",
+        Bar1LogPrint(L"    ReBAR entry[%u] BAR=%u supported=0x%06x currentSelector=%u\n",
               Entry, Ctrl & REBAR_BAR_INDEX_MASK, Cap >> 4,
               (Ctrl >> REBAR_SIZE_SHIFT) & REBAR_SIZE_MASK);
         if ((Ctrl & REBAR_BAR_INDEX_MASK) == 0) {
@@ -503,7 +503,7 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
 
     Status = CheckTargetMemoryMap();
     if (EFI_ERROR(Status)) {
-      Bar1LogPrint(L"ABORT: target MMIO intersects a UEFI memory-map descriptor.\\n");
+      Bar1LogPrint(L"ABORT: target MMIO intersects a UEFI memory-map descriptor.\n");
       goto Exit;
     }
 
