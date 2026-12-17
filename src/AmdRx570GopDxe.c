@@ -8,6 +8,7 @@
  * calls ConnectController() again.
  */
 #include <Uefi.h>
+#include <Base.h>
 #include <Protocol/PciIo.h>
 #include <Protocol/GraphicsOutput.h>
 #include <Protocol/DriverBinding.h>
@@ -34,7 +35,7 @@
 #define VBE_LFB_FLAG    0x4000
 #define VBE_MAX_MODES   64
 #define LOW_MEM_MAX     0x000FFFFFULL
-#define GOP_SIGNATURE   SIGNATURE_32('R','X','G','')
+#define GOP_SIGNATURE   SIGNATURE_32('R','X','G','P')
 
 #pragma pack(1)
 typedef struct {
@@ -205,7 +206,6 @@ BuildModes(RX_GOP_PRIVATE *Private)
   EFI_STATUS Status;
   RX_VBE_INFO Vbe;
   RX_VBE_MODE_INFO Mi;
-  EFI_PHYSICAL_ADDRESS InfoAddress;
   UINT16 Mode;
   UINT64 ListAddress;
   UINTN I;
