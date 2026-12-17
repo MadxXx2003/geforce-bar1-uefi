@@ -734,12 +734,22 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
                        MarkerIndex);
         }
         if (Marker != NULL) {
+          if (CandidateImageHandle != NULL && Marker->Binding != NULL) {
+            Bar1LogPrint(L"RX 570 GOP candidate[%u] binding=%p supported=%p start=%p stop=%p\n",
+                         MarkerIndex, Marker->Binding,
+                         Marker->Binding->Supported, Marker->Binding->Start,
+                         Marker->Binding->Stop);
+          }
           gBS->CloseProtocol(MarkerHandles[MarkerIndex],
                              &(EFI_GUID)AMD_RX570_GOP_MARKER_GUID,
                              ImageHandle, NULL);
+          Bar1LogPrint(L"RX 570 GOP candidate[%u] marker CloseProtocol returned.\n",
+                       MarkerIndex);
         }
         if (CandidateImageHandle == NULL) continue;
 
+        Bar1LogPrint(L"RX 570 GOP candidate[%u] about to ConnectController controller=%p image=%p.\n",
+                     MarkerIndex, Records[GpuIndex].Handle, CandidateImageHandle);
         CandidateStatus = gBS->ConnectController(Records[GpuIndex].Handle,
                                                   &CandidateImageHandle, NULL, FALSE);
         Bar1LogPrint(L"RX 570 GOP candidate[%u] ConnectController status=%r\n",
