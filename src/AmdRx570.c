@@ -262,6 +262,9 @@ AuditTargetApertureConflicts (
   UINTN Offset;
   UINTN Index;
   UINTN Bar;
+  UINTN BarCount;
+  UINT32 RawBar;
+  BOOLEAN SkipBar;
   UINT64 BarBase;
   UINT64 BarLength;
   UINT64 Supports;
@@ -293,9 +296,42 @@ AuditTargetApertureConflicts (
       continue;
     }
 
-    for (Bar = 0; Bar < 6; Bar++) {
+    if (Records[Index].HeaderType == PCI_HEADER_TYPE_BRIDGE) {
+      BarCount = 2;
+    } else if (Records[Index].HeaderType == 0) {
+      BarCount = 6;
+    } else {
+      continue;
+    }
+
+    SkipBar = FALSE;
+    for (Bar = 0; Bar < BarCount; Bar++) {
+      if (SkipBar) {
+        SkipBar = FALSE;
+        continue;
+      }
+
       Resources = NULL;
       Supports = 0;
+      if (EFI_ERROR(Read32(Records[Index].PciIo, 0x10 + (Bar * 4), &RawBar))) {
+        Bar1LogPrint (
+          L"RESOURCE AUDIT INCOMPLETE: cannot read PCI BAR register %u at %04x:%02x:%02x.%x; refusing transaction.\n",
+          Bar,
+          Records[Index].Segment,
+          Records[Index].Bus,
+          Records[Index].Device,
+          Records[Index].Function
+          );
+        return EFI_NOT_READY;
+      }
+
+      if ((RawBar & 1U) == 0 &&
+          RawBar != 0 &&
+          RawBar != 0xFFFFFFFFU &&
+          ((RawBar >> 1) & 0x3U) == 2U) {
+        SkipBar = TRUE;
+      }
+
       Status = Records[Index].PciIo->GetBarAttributes (
                                       Records[Index].PciIo,
                                       (UINT8)Bar,
@@ -303,6 +339,23 @@ AuditTargetApertureConflicts (
                                       &Resources
                                       );
       if (Status == EFI_UNSUPPORTED) {
+        //
+        // Unsupported is normal for an absent BAR. It is not safe to treat
+        // a nonzero memory BAR as absent: that would make the global scan
+        // incomplete and could hide the exact allocation conflict we seek.
+        //
+        if (RawBar != 0 && RawBar != 0xFFFFFFFFU && (RawBar & 1U) == 0) {
+          Bar1LogPrint (
+            L"RESOURCE AUDIT INCOMPLETE: PCI memory BAR%u at %04x:%02x:%02x.%x is programmed (0x%08x) but GetBarAttributes cannot describe it; refusing transaction.\n",
+            Bar,
+            Records[Index].Segment,
+            Records[Index].Bus,
+            Records[Index].Device,
+            Records[Index].Function,
+            RawBar
+            );
+          return EFI_NOT_READY;
+        }
         continue;
       }
 
