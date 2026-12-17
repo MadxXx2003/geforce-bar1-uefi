@@ -26,6 +26,7 @@
 #define AMD_VBE_DIRECT_COLOR          0x06
 #define AMD_VBE_MODE_LIST_LIMIT       128
 #define AMD_VBE_LOW_MEMORY_MAX        0x000FFFFFULL
+#define AMD_VBE_INFO_BLOCK_SIZE       512
 
 #pragma pack(1)
 typedef struct {
@@ -126,28 +127,18 @@ FreeLowPages(IN EFI_PHYSICAL_ADDRESS Address, IN UINTN Pages)
 STATIC EFI_STATUS
 AmdVbeInt10(
   IN OUT AMD_VBE_THUNK *Thunk,
+  IN EFI_PHYSICAL_ADDRESS StubAddress,
   IN OUT IA32_REGISTER_SET *Registers
   )
 {
   EFI_STATUS Status;
   IA32_REGISTER_SET State;
-  volatile UINT16 *InterruptVector;
-  UINT16 VectorOffset;
-  UINT16 VectorSegment;
   UINTN StackAddress;
   UINTN SavedFlags;
 
-  if (Thunk == NULL || Registers == NULL || Thunk->Context.RealModeBuffer == NULL) {
+  if (Thunk == NULL || Registers == NULL || Thunk->Context.RealModeBuffer == NULL ||
+      StubAddress == 0 || StubAddress >= 0x100000) {
     return EFI_INVALID_PARAMETER;
-  }
-
-  InterruptVector = (volatile UINT16 *)(UINTN)(AMD_VBE_INT10 * sizeof(UINT32));
-  VectorOffset = InterruptVector[0];
-  VectorSegment = InterruptVector[1];
-  if ((VectorOffset == 0 && VectorSegment == 0) ||
-      (VectorOffset == 0xFFFF && VectorSegment == 0xFFFF)) {
-    Bar1LogEvent(L"AMD VBE: INT 10h IVT vector is unavailable");
-    return EFI_NOT_FOUND;
   }
 
   SetMem(&State, sizeof(State), 0);
@@ -166,8 +157,12 @@ AmdVbeInt10(
   // Reserved bit 1, IF=0, IOPL=3. Keep hardware IRQs masked during the
   // probe because this application does not switch the legacy 8259 mode.
   State.E.EFLAGS.UintN = 0x3002;
-  State.E.CS = VectorSegment;
-  State.E.Eip = VectorOffset;
+  // AsmThunk16 enters through a FAR CALL and requires RETF. The tiny
+  // low-memory stub executes INT 10h (which supplies the BIOS interrupt
+  // frame) and then RETF back to the thunk. Calling the IVT handler directly
+  // is invalid because the handler expects an interrupt frame and IRETs.
+  State.E.CS = (UINT16)(StubAddress >> 4);
+  State.E.Eip = (UINT16)(StubAddress & 0x0F);
 
   StackAddress = (UINTN)Thunk->Context.RealModeBuffer +
                  Thunk->Context.RealModeBufferSize - sizeof(UINT16);
@@ -191,6 +186,7 @@ CallVbe(
   IN UINT16 Function,
   IN UINT16 Cx,
   IN EFI_PHYSICAL_ADDRESS DataAddress,
+  IN EFI_PHYSICAL_ADDRESS StubAddress,
   OUT IA32_REGISTER_SET *Registers
   )
 {
@@ -202,7 +198,7 @@ CallVbe(
   Registers->E.ES = (UINT16)(DataAddress >> 4);
   Registers->E.EDI = (UINT32)(DataAddress & 0x0F);
 
-  Status = AmdVbeInt10(Thunk, Registers);
+  Status = AmdVbeInt10(Thunk, StubAddress, Registers);
   if (EFI_ERROR(Status)) return Status;
   if ((Registers->E.EAX & 0xFFFF) != AMD_VBE_SUCCESS) {
     Bar1LogPrint(L"AMD VBE: function 0x%04x returned AX=0x%04x\n",
@@ -224,8 +220,11 @@ ProbeAmdVbeModes(
   AMD_VBE_THUNK Thunk;
   EFI_PHYSICAL_ADDRESS InfoAddress;
   EFI_PHYSICAL_ADDRESS ModeAddress;
+  EFI_PHYSICAL_ADDRESS StubAddress;
   UINTN InfoPages;
   UINTN ModePages;
+  UINTN StubPages;
+  UINT8 *Int10Stub;
   UINT32 RealModeBufferSize;
   UINT32 ExtraStackSize;
   UINTN ThunkPages;
@@ -251,8 +250,10 @@ ProbeAmdVbeModes(
   SetMem(&Thunk, sizeof(Thunk), 0);
   InfoAddress = 0;
   ModeAddress = 0;
+  StubAddress = 0;
   ThunkAddress = 0;
-  InfoPages = EFI_SIZE_TO_PAGES(sizeof(AMD_VBE_INFO) + 16);
+  StubPages = 1;
+  InfoPages = EFI_SIZE_TO_PAGES(AMD_VBE_INFO_BLOCK_SIZE);
   ModePages = EFI_SIZE_TO_PAGES(sizeof(AMD_VBE_MODE_INFO_BLOCK) + 16);
   ModesSeen = 0;
   LfbModes = 0;
@@ -289,6 +290,17 @@ ProbeAmdVbeModes(
     THUNK_ATTRIBUTE_BIG_REAL_MODE | THUNK_ATTRIBUTE_DISABLE_A20_MASK_INT_15;
   AsmPrepareThunk16(&Thunk.Context);
 
+  Status = AllocateLowPages(StubPages, &StubAddress);
+  if (EFI_ERROR(Status)) {
+    Bar1LogPrint(L"AMD VBE: could not allocate low-memory INT 10h stub: %r\\n", Status);
+    goto Done;
+  }
+  Int10Stub = (UINT8 *)(UINTN)StubAddress;
+  SetMem(Int10Stub, EFI_PAGE_SIZE, 0x90);
+  Int10Stub[0] = 0xCD; // INT 10h
+  Int10Stub[1] = AMD_VBE_INT10;
+  Int10Stub[2] = 0xCB; // RETF to AsmThunk16
+
   Status = AllocateLowPages(InfoPages, &InfoAddress);
   if (EFI_ERROR(Status)) {
     Bar1LogPrint(L"AMD VBE: could not allocate VBE controller block: %r\n", Status);
@@ -302,10 +314,11 @@ ProbeAmdVbeModes(
 
   Info = (AMD_VBE_INFO *)(UINTN)InfoAddress;
   ModeInfo = (AMD_VBE_MODE_INFO_BLOCK *)(UINTN)ModeAddress;
-  SetMem(Info, sizeof(*Info), 0);
+  SetMem(Info, AMD_VBE_INFO_BLOCK_SIZE, 0);
   CopyMem(Info->Signature, "VBE2", 4);
 
-  Status = CallVbe(&Thunk, AMD_VBE_CONTROLLER_INFO, 0, InfoAddress, &Registers);
+  Status = CallVbe(&Thunk, AMD_VBE_CONTROLLER_INFO, 0, InfoAddress,
+                   StubAddress, &Registers);
   if (EFI_ERROR(Status)) {
     Bar1LogPrint(L"AMD VBE: controller query failed: %r AX=0x%04x\n",
                  Status, (UINT16)Registers.E.EAX);
@@ -321,7 +334,7 @@ ProbeAmdVbeModes(
     goto Done;
   }
 
-  ModeListAddress = ((UINT64)(Info->VideoModePtr >> 16) << 4) |
+  ModeListAddress = ((UINT64)(Info->VideoModePtr >> 16) << 4) +
                     (UINT64)(Info->VideoModePtr & 0xFFFF);
   if (ModeListAddress >= 0x100000 ||
       ModeListAddress + AMD_VBE_MODE_LIST_LIMIT * sizeof(UINT16) > 0x100000) {
@@ -342,8 +355,12 @@ ProbeAmdVbeModes(
 
     SetMem(ModeInfo, sizeof(*ModeInfo), 0);
     Status = CallVbe(&Thunk, AMD_VBE_FUNCTION_MODE_INFO, ModeNumber,
-                     ModeAddress, &Registers);
-    if (EFI_ERROR(Status)) continue;
+                     ModeAddress, StubAddress, &Registers);
+    if (EFI_ERROR(Status)) {
+      Bar1LogPrint(L"AMD VBE: mode 0x%04x info query failed: %r\\n",
+                   ModeNumber, Status);
+      continue;
+    }
 
     if ((ModeInfo->ModeAttributes &
          (AMD_VBE_MODE_SUPPORTED | AMD_VBE_MODE_GRAPHICS | AMD_VBE_MODE_LINEAR_FB)) !=
@@ -392,6 +409,7 @@ ProbeAmdVbeModes(
 
 Done:
   if (ModeAddress != 0) FreeLowPages(ModeAddress, ModePages);
+  if (StubAddress != 0) FreeLowPages(StubAddress, StubPages);
   if (InfoAddress != 0) FreeLowPages(InfoAddress, InfoPages);
   if (ThunkAddress != 0) FreeLowPages(ThunkAddress, ThunkPages);
   if (EFI_ERROR(Status)) {
