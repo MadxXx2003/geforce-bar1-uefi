@@ -506,8 +506,7 @@ DriverStart(EFI_DRIVER_BINDING_PROTOCOL *This, EFI_HANDLE Controller,
   Status = gBS->InstallProtocolInterface(&Controller, &gEfiGraphicsOutputProtocolGuid,
                                          EFI_NATIVE_INTERFACE, &P->Gop);
   if (EFI_ERROR(Status)) goto FreePrivate;
-  gBS->CloseProtocol(Controller, &gEfiPciIoProtocolGuid,
-                     This->DriverBindingHandle, Controller);
+  /* Keep the shared GET_PROTOCOL open while GOP callbacks use PciIo. */
   return EFI_SUCCESS;
 
 FreePrivate:
@@ -535,7 +534,8 @@ DriverStop(EFI_DRIVER_BINDING_PROTOCOL *This, EFI_HANDLE Controller,
   Status = gBS->UninstallProtocolInterface(Controller, &gEfiGraphicsOutputProtocolGuid, Gop);
   if (EFI_ERROR(Status)) return Status;
   FreePool(P);
-  return EFI_SUCCESS;
+  return gBS->CloseProtocol(Controller, &gEfiPciIoProtocolGuid,
+                            This->DriverBindingHandle, Controller);
 }
 
 EFI_STATUS EFIAPI
