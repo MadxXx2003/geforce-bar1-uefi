@@ -448,6 +448,8 @@ AuditHostRootBridgeWindow (
                   if (DescriptorBase <= AMD_TARGET_BAR0_BASE &&
                       DescriptorEnd >= TargetEnd &&
                       Address->AddrSpaceGranularity >= 64 &&
+                      (Address->SpecificFlag & EFI_ACPI_MEMORY_RESOURCE_SPECIFIC_FLAG_CACHEABLE_PREFETCHABLE) ==
+                        EFI_ACPI_MEMORY_RESOURCE_SPECIFIC_FLAG_CACHEABLE_PREFETCHABLE &&
                       Address->AddrLen >= TargetLength &&
                       Address->AddrTranslationOffset == 0) {
                     TargetCovered = TRUE;
@@ -666,6 +668,8 @@ TargetRootBridgeCoversRange (
             if (IsTargetRoot) {
               if (Address->AddrTranslationOffset == 0 &&
                   Address->AddrSpaceGranularity >= 32 &&
+                  (Address->SpecificFlag & EFI_ACPI_MEMORY_RESOURCE_SPECIFIC_FLAG_CACHEABLE_PREFETCHABLE) !=
+                    EFI_ACPI_MEMORY_RESOURCE_SPECIFIC_FLAG_CACHEABLE_PREFETCHABLE &&
                   DescriptorBase <= RangeBase &&
                   DescriptorEnd >= RangeEnd &&
                   Address->AddrLen >= RangeEnd - RangeBase + 1) {
