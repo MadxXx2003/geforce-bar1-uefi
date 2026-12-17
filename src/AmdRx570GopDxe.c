@@ -76,7 +76,6 @@ typedef struct {
   UINT32 Height;
   UINT64 FrameBuffer;
   UINT64 FrameBufferSize;
-  UINT64 BarOffset;
   EFI_GRAPHICS_OUTPUT_MODE_INFORMATION Info;
 } RX_GOP_MODE;
 
@@ -272,7 +271,6 @@ BuildModes(RX_GOP_PRIVATE *Private)
     M->Height = Mi.YResolution;
     M->FrameBuffer = Fb;
     M->FrameBufferSize = FbSize;
-    M->BarOffset = Fb - RX_BAR0_BASE;
     M->Info.Version = 0;
     M->Info.HorizontalResolution = Mi.XResolution;
     M->Info.VerticalResolution = Mi.YResolution;
