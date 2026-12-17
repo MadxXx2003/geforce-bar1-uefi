@@ -102,8 +102,13 @@ AllocateLowPages(
 
   if (Address == NULL || Pages == 0) return EFI_INVALID_PARAMETER;
   MaximumAddress = AMD_VBE_LOW_MEMORY_MAX;
-  return gBS->AllocatePages(AllocateMaxAddress, EfiACPIMemoryNVS,
-                            Pages, &MaximumAddress);
+  {
+    EFI_STATUS Status;
+    Status = gBS->AllocatePages(AllocateMaxAddress, EfiACPIMemoryNVS,
+                                Pages, &MaximumAddress);
+    if (!EFI_ERROR(Status)) *Address = MaximumAddress;
+    return Status;
+  }
 }
 
 STATIC VOID
