@@ -14,12 +14,23 @@
 #include <Uefi.h>
 #include <Protocol/PciIo.h>
 #include <Protocol/GraphicsOutput.h>
+#include <Protocol/DriverBinding.h>
 #include <Library/UefiBootServicesTableLib.h>
 #include <Library/BaseMemoryLib.h>
 #include "Bar1Log.h"
 #include "AmdVbe.h"
 #include <Library/UefiLib.h>
 #include <Library/MemoryAllocationLib.h>
+
+#define AMD_RX570_GOP_MARKER_GUID \
+  { 0xA5D7B2E1, 0x9C43, 0x4A61, { 0x8F, 0x20, 0x57, 0x00, 0xA1, 0x1C, 0xE0, 0x01 } }
+
+typedef struct {
+  UINT32 Signature;
+  EFI_DRIVER_BINDING_PROTOCOL *Binding;
+} AMD_RX570_GOP_DRIVER_MARKER;
+
+#define AMD_RX570_GOP_MARKER_SIGNATURE SIGNATURE_32('R','X','M','K')
 
 #define AMD_VENDOR_ID              0x1002
 #define AMD_POLARIS_DEVICE_ID      0x67DF
@@ -617,25 +628,111 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
           AMD_TARGET_BAR0_BASE, AMD_TARGET_BAR2_BASE);
 
     /*
-     * Clover may have loaded AmdRx570GopDxe.efi before this remap. Its
-     * DriverBinding declines the GPU while BAR0 is at the original address.
-     * Reconnect only this endpoint now so the resident driver gets another
-     * Supported()/Start() opportunity.
+     * Take exclusive graphics ownership of this one PCI function. First
+     * identify the exact AmdRx570GopDxe image via its private marker. Then
+     * disconnect drivers managing only 04:00.0 and reconnect using our
+     * DriverImageHandle. No bridge, sibling function, or other PCI handle
+     * is passed to DisconnectController().
      */
-    Bar1LogEvent(L"Requesting GOP driver connection on RX 570 after BAR relocation");
+    Bar1LogEvent(L"Starting targeted RX 570 GOP takeover on 0000:04:00.0");
     {
-      EFI_STATUS GopConnectStatus;
-      EFI_GRAPHICS_OUTPUT_PROTOCOL *Gop;
-      GopConnectStatus = gBS->ConnectController(Records[GpuIndex].Handle,
-                                                 NULL, NULL, TRUE);
-      Bar1LogStatus(L"RX 570 post-remap ConnectController", GopConnectStatus);
+      EFI_STATUS GopStatus;
+      EFI_STATUS DisconnectStatus;
+      EFI_STATUS ConnectStatus;
+      EFI_HANDLE *MarkerHandles = NULL;
+      UINTN MarkerCount = 0;
+      EFI_HANDLE DriverImageHandle = NULL;
+      AMD_RX570_GOP_DRIVER_MARKER *Marker = NULL;
+      EFI_GRAPHICS_OUTPUT_PROTOCOL *Gop = NULL;
+      BOOLEAN ExistingGop = FALSE;
+
+      GopStatus = gBS->OpenProtocol(Records[GpuIndex].Handle,
+                                    &gEfiGraphicsOutputProtocolGuid,
+                                    (VOID **)&Gop, ImageHandle, NULL,
+                                    EFI_OPEN_PROTOCOL_GET_PROTOCOL);
+      if (!EFI_ERROR(GopStatus)) {
+        ExistingGop = TRUE;
+        gBS->CloseProtocol(Records[GpuIndex].Handle,
+                           &gEfiGraphicsOutputProtocolGuid, ImageHandle, NULL);
+        Bar1LogEvent(L"Existing GOP detected on RX 570 controller; disconnecting its driver");
+      } else if (GopStatus == EFI_UNSUPPORTED || GopStatus == EFI_NOT_FOUND) {
+        Bar1LogEvent(L"No existing GOP protocol on RX 570 controller; proceeding with targeted bind");
+      } else {
+        Bar1LogStatus(L"RX 570 existing GOP probe", GopStatus);
+      }
+
+      GopStatus = gBS->LocateHandleBuffer(ByProtocol, &(EFI_GUID)AMD_RX570_GOP_MARKER_GUID,
+                                         NULL, &MarkerCount, &MarkerHandles);
+      if (EFI_ERROR(GopStatus) || MarkerCount == 0) {
+        Bar1LogStatus(L"AmdRx570GopDxe marker lookup", EFI_NOT_FOUND);
+        if (MarkerHandles != NULL) FreePool(MarkerHandles);
+        Status = EFI_NOT_FOUND;
+        goto Exit;
+      }
+
+      if (MarkerCount != 1) {
+        Bar1LogPrint(L"Expected one AmdRx570GopDxe marker; found %u. Refusing ambiguous takeover.\\n",
+                     MarkerCount);
+        FreePool(MarkerHandles);
+        Status = EFI_COMPROMISED_DATA;
+        goto Exit;
+      }
+
+      GopStatus = gBS->OpenProtocol(MarkerHandles[0],
+                                    &(EFI_GUID)AMD_RX570_GOP_MARKER_GUID,
+                                    (VOID **)&Marker, ImageHandle, NULL,
+                                    EFI_OPEN_PROTOCOL_GET_PROTOCOL);
+      if (!EFI_ERROR(GopStatus) && Marker != NULL &&
+          Marker->Signature == AMD_RX570_GOP_MARKER_SIGNATURE &&
+          Marker->Binding != NULL) {
+        DriverImageHandle = Marker->Binding->ImageHandle;
+      }
+      if (Marker != NULL) {
+        gBS->CloseProtocol(MarkerHandles[0], &(EFI_GUID)AMD_RX570_GOP_MARKER_GUID,
+                           ImageHandle, NULL);
+      }
+      FreePool(MarkerHandles);
+      if (DriverImageHandle == NULL) {
+        Bar1LogStatus(L"AmdRx570GopDxe marker validation", EFI_COMPROMISED_DATA);
+        Status = EFI_COMPROMISED_DATA;
+        goto Exit;
+      }
+
+      if (ExistingGop) {
+        DisconnectStatus = gBS->DisconnectController(Records[GpuIndex].Handle,
+                                                       NULL, NULL);
+        Bar1LogStatus(L"RX 570 targeted DisconnectController", DisconnectStatus);
+        if (EFI_ERROR(DisconnectStatus)) {
+          Status = DisconnectStatus;
+          goto Exit;
+        }
+
+        Gop = NULL;
+        GopStatus = gBS->OpenProtocol(Records[GpuIndex].Handle,
+                                      &gEfiGraphicsOutputProtocolGuid,
+                                      (VOID **)&Gop, ImageHandle, NULL,
+                                      EFI_OPEN_PROTOCOL_GET_PROTOCOL);
+        if (!EFI_ERROR(GopStatus)) {
+          gBS->CloseProtocol(Records[GpuIndex].Handle,
+                             &gEfiGraphicsOutputProtocolGuid, ImageHandle, NULL);
+          Bar1LogEvent(L"Existing GOP remains after disconnect; refusing unsafe protocol theft");
+          Status = EFI_ACCESS_DENIED;
+          goto Exit;
+        }
+      }
+
+      ConnectStatus = gBS->ConnectController(Records[GpuIndex].Handle,
+                                              &DriverImageHandle, NULL, FALSE);
+      Bar1LogStatus(L"RX 570 AmdRx570GopDxe targeted ConnectController", ConnectStatus);
+
       Gop = NULL;
-      if (!EFI_ERROR(gBS->OpenProtocol(Records[GpuIndex].Handle,
-                                       &gEfiGraphicsOutputProtocolGuid,
-                                       (VOID **)&Gop, ImageHandle, NULL,
-                                       EFI_OPEN_PROTOCOL_GET_PROTOCOL)) &&
-          Gop != NULL && Gop->Mode != NULL && Gop->Mode->Info != NULL) {
-        Bar1LogPrint(L"RX 570 GOP installed: mode=%u %ux%u framebuffer=0x%016Lx size=0x%Lx\\n",
+      GopStatus = gBS->OpenProtocol(Records[GpuIndex].Handle,
+                                    &gEfiGraphicsOutputProtocolGuid,
+                                    (VOID **)&Gop, ImageHandle, NULL,
+                                    EFI_OPEN_PROTOCOL_GET_PROTOCOL);
+      if (!EFI_ERROR(GopStatus) && Gop != NULL &&
+          Gop->Mode != NULL && Gop->Mode->Info != NULL) {
+        Bar1LogPrint(L"RX 570 GOP takeover PASS: mode=%u %ux%u framebuffer=0x%016Lx size=0x%Lx\\n",
                      Gop->Mode->Mode,
                      Gop->Mode->Info->HorizontalResolution,
                      Gop->Mode->Info->VerticalResolution,
@@ -644,7 +741,9 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
         gBS->CloseProtocol(Records[GpuIndex].Handle,
                            &gEfiGraphicsOutputProtocolGuid, ImageHandle, NULL);
       } else {
-        Bar1LogEvent(L"RX 570 GOP not installed; ensure AmdRx570GopDxe.efi is enabled in Clover Drivers");
+        Bar1LogStatus(L"RX 570 GOP takeover verification", GopStatus);
+        Status = EFI_ERROR(ConnectStatus) ? ConnectStatus : EFI_NOT_FOUND;
+        goto Exit;
       }
     }
     Bar1LogPrint(L"WARNING: Clover/Windows ACPI resource descriptions have not been rewritten; validate Windows enumeration before normal use.\\n");
