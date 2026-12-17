@@ -13,33 +13,11 @@
 **/
 #include <Uefi.h>
 #include <Protocol/PciIo.h>
-#include <Protocol/GraphicsOutput.h>
-#include <Protocol/DriverBinding.h>
 #include <Library/UefiBootServicesTableLib.h>
 #include <Library/BaseMemoryLib.h>
 #include "Bar1Log.h"
-#include "AmdVbe.h"
 #include <Library/UefiLib.h>
 #include <Library/MemoryAllocationLib.h>
-
-#define AMD_RX570_GOP_MARKER_GUID \
-  { 0xA5D7B2E1, 0x9C43, 0x4A61, { 0x8F, 0x20, 0x57, 0x00, 0xA1, 0x1C, 0xE0, 0x01 } }
-
-typedef VOID (EFIAPI *AMD_RX570_GOP_LOG)(IN CONST CHAR16 *Message);
-
-typedef struct {
-  UINT32 Signature;
-  EFI_DRIVER_BINDING_PROTOCOL *Binding;
-  AMD_RX570_GOP_LOG Log;
-} AMD_RX570_GOP_DRIVER_MARKER;
-
-STATIC VOID EFIAPI
-AmdRx570GopLogCallback(IN CONST CHAR16 *Message)
-{
-  if (Message != NULL) Bar1LogEvent(Message);
-}
-
-#define AMD_RX570_GOP_MARKER_SIGNATURE SIGNATURE_32('R','X','M','K')
 
 #define AMD_VENDOR_ID              0x1002
 #define AMD_POLARIS_DEVICE_ID      0x67DF
@@ -522,15 +500,7 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
       goto Exit;
     }
 
-    // Query VBE while Clover's original GOP and the RX 570's original BAR
-    // mapping are still intact. This probe is read-only and translates the
-    // reported LFB address to the planned BAR0 location for future GOP work.
-    // The existing Clover GOP remains connected throughout this transaction.
-    VbeStatus = ProbeAmdVbeModes(0x00000000E0000000ULL,
-                                 0x0000000010000000ULL,
-                                 AMD_TARGET_BAR0_BASE,
-                                 AMD_TARGET_BAR0_SIZE);
-    Bar1LogStatus(L"AMD VBE LFB discovery (pre-remap, diagnostic only)", VbeStatus);
+    Bar1LogEvent(L"VBE/GOP diagnostics skipped for Windows resource testing");
 
     Bar1LogPrint(L"TRANSACTION SNAPSHOT: GPU command=%04x bridge command=%04x ReBAR ctrl=%08x\n",
           (UINT16)GpuCmdStatus, (UINT16)BridgeCmdStatus, OldRebarCtrl);
@@ -637,155 +607,10 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
     Bar1LogPrint(L"PCI TRANSACTION PASS: RX 570 BAR0=4GiB at 0x%016Lx, BAR2 at 0x%016Lx; PCI register readback passed.\n",
           AMD_TARGET_BAR0_BASE, AMD_TARGET_BAR2_BASE);
 
-    /*
-     * Take exclusive graphics ownership of this one PCI function. First
-     * identify the exact AmdRx570GopDxe image via its private marker. Then
-     * disconnect drivers managing only 04:00.0 and reconnect using our
-     * DriverImageHandle. No bridge, sibling function, or other PCI handle
-     * is passed to DisconnectController().
-     */
-    Bar1LogEvent(L"Starting targeted RX 570 GOP takeover on 0000:04:00.0");
-    {
-      EFI_STATUS GopStatus;
-      EFI_STATUS DisconnectStatus;
-      EFI_HANDLE *MarkerHandles = NULL;
-      UINTN MarkerCount = 0;
-      EFI_HANDLE CandidateImageHandle = NULL;
-      AMD_RX570_GOP_DRIVER_MARKER *Marker = NULL;
-      EFI_GRAPHICS_OUTPUT_PROTOCOL *Gop = NULL;
-      UINTN MarkerIndex;
-      EFI_STATUS CandidateStatus = EFI_NOT_FOUND;
-      BOOLEAN GopInstalled = FALSE;
-
-      GopStatus = gBS->OpenProtocol(Records[GpuIndex].Handle,
-                                    &gEfiGraphicsOutputProtocolGuid,
-                                    (VOID **)&Gop, ImageHandle, NULL,
-                                    EFI_OPEN_PROTOCOL_GET_PROTOCOL);
-      if (!EFI_ERROR(GopStatus)) {
-        gBS->CloseProtocol(Records[GpuIndex].Handle,
-                           &gEfiGraphicsOutputProtocolGuid, ImageHandle, NULL);
-        Bar1LogEvent(L"Existing GOP detected on RX 570 controller; disconnecting its driver");
-      } else if (GopStatus == EFI_UNSUPPORTED || GopStatus == EFI_NOT_FOUND) {
-        Bar1LogEvent(L"No existing GOP protocol on RX 570 controller; proceeding with targeted bind");
-      } else {
-        Bar1LogStatus(L"RX 570 existing GOP probe", GopStatus);
-      }
-
-      GopStatus = gBS->LocateHandleBuffer(ByProtocol, &(EFI_GUID)AMD_RX570_GOP_MARKER_GUID,
-                                         NULL, &MarkerCount, &MarkerHandles);
-      if (EFI_ERROR(GopStatus) || MarkerCount == 0) {
-        Bar1LogStatus(L"AmdRx570GopDxe marker lookup", EFI_NOT_FOUND);
-        if (MarkerHandles != NULL) FreePool(MarkerHandles);
-        Status = EFI_NOT_FOUND;
-        goto Exit;
-      }
-
-      Bar1LogPrint(L"Found %u AmdRx570GopDxe marker instance(s); validating each loaded image.\n",
-                   MarkerCount);
-
-      /*
-       * Disconnect every driver managing only the RX 570 endpoint, even if
-       * GOP was not published directly on this controller handle. Some
-       * firmware graphics drivers expose GOP on a child handle. The call is
-       * deliberately limited to 04:00.0; 04:00.1 and 00:07.0 are untouched.
-       */
-      DisconnectStatus = gBS->DisconnectController(Records[GpuIndex].Handle,
-                                                     NULL, NULL);
-      Bar1LogStatus(L"RX 570 targeted DisconnectController", DisconnectStatus);
-      if (EFI_ERROR(DisconnectStatus) && DisconnectStatus != EFI_NOT_FOUND) {
-        Status = DisconnectStatus;
-        goto Exit;
-      }
-
-      Gop = NULL;
-      GopStatus = gBS->OpenProtocol(Records[GpuIndex].Handle,
-                                    &gEfiGraphicsOutputProtocolGuid,
-                                    (VOID **)&Gop, ImageHandle, NULL,
-                                    EFI_OPEN_PROTOCOL_GET_PROTOCOL);
-      if (!EFI_ERROR(GopStatus)) {
-        gBS->CloseProtocol(Records[GpuIndex].Handle,
-                           &gEfiGraphicsOutputProtocolGuid, ImageHandle, NULL);
-        Bar1LogEvent(L"GOP remains on RX 570 controller after targeted disconnect; refusing unsafe protocol theft");
-        Status = EFI_ACCESS_DENIED;
-        goto Exit;
-      }
-
-      /*
-       * Clover can leave more than one loaded instance of this driver (for
-       * example, when the same EFI image is present in multiple scan paths).
-       * Do not assume a singleton marker. Validate each image's marker and
-       * try its exact Driver Binding handle until one installs GOP.
-       */
-      for (MarkerIndex = 0; MarkerIndex < MarkerCount; MarkerIndex++) {
-        Marker = NULL;
-        CandidateImageHandle = NULL;
-        GopStatus = gBS->OpenProtocol(MarkerHandles[MarkerIndex],
-                                      &(EFI_GUID)AMD_RX570_GOP_MARKER_GUID,
-                                      (VOID **)&Marker, ImageHandle, NULL,
-                                      EFI_OPEN_PROTOCOL_GET_PROTOCOL);
-        if (!EFI_ERROR(GopStatus) && Marker != NULL &&
-            Marker->Signature == AMD_RX570_GOP_MARKER_SIGNATURE &&
-            Marker->Binding != NULL &&
-            Marker->Binding->ImageHandle == MarkerHandles[MarkerIndex] &&
-            Marker->Binding->DriverBindingHandle == MarkerHandles[MarkerIndex]) {
-          CandidateImageHandle = Marker->Binding->ImageHandle;
-          Marker->Log = AmdRx570GopLogCallback;
-          Bar1LogPrint(L"RX 570 GOP candidate[%u] image=%p; callback installed.\n",
-                       MarkerIndex, CandidateImageHandle);
-        } else {
-          Bar1LogPrint(L"RX 570 GOP candidate[%u] failed marker/binding validation.\n",
-                       MarkerIndex);
-        }
-        if (Marker != NULL) {
-          if (CandidateImageHandle != NULL && Marker->Binding != NULL) {
-            Bar1LogPrint(L"RX 570 GOP candidate[%u] binding=%p supported=%p start=%p stop=%p\n",
-                         MarkerIndex, Marker->Binding,
-                         Marker->Binding->Supported, Marker->Binding->Start,
-                         Marker->Binding->Stop);
-          }
-          gBS->CloseProtocol(MarkerHandles[MarkerIndex],
-                             &(EFI_GUID)AMD_RX570_GOP_MARKER_GUID,
-                             ImageHandle, NULL);
-          Bar1LogPrint(L"RX 570 GOP candidate[%u] marker CloseProtocol returned.\n",
-                       MarkerIndex);
-        }
-        if (CandidateImageHandle == NULL) continue;
-
-        Bar1LogPrint(L"RX 570 GOP candidate[%u] about to ConnectController controller=%p image=%p.\n",
-                     MarkerIndex, Records[GpuIndex].Handle, CandidateImageHandle);
-        CandidateStatus = gBS->ConnectController(Records[GpuIndex].Handle,
-                                                  &CandidateImageHandle, NULL, FALSE);
-        Bar1LogPrint(L"RX 570 GOP candidate[%u] ConnectController status=%r\n",
-                     MarkerIndex, CandidateStatus);
-
-        Gop = NULL;
-        GopStatus = gBS->OpenProtocol(Records[GpuIndex].Handle,
-                                      &gEfiGraphicsOutputProtocolGuid,
-                                      (VOID **)&Gop, ImageHandle, NULL,
-                                      EFI_OPEN_PROTOCOL_GET_PROTOCOL);
-        if (!EFI_ERROR(GopStatus) && Gop != NULL &&
-            Gop->Mode != NULL && Gop->Mode->Info != NULL) {
-          Bar1LogPrint(L"RX 570 GOP takeover PASS: candidate=%u mode=%u %ux%u framebuffer=0x%016Lx size=0x%Lx\n",
-                       MarkerIndex, Gop->Mode->Mode,
-                       Gop->Mode->Info->HorizontalResolution,
-                       Gop->Mode->Info->VerticalResolution,
-                       Gop->Mode->FrameBufferBase,
-                       (UINT64)Gop->Mode->FrameBufferSize);
-          gBS->CloseProtocol(Records[GpuIndex].Handle,
-                             &gEfiGraphicsOutputProtocolGuid, ImageHandle, NULL);
-          GopInstalled = TRUE;
-          break;
-        }
-        Bar1LogStatus(L"RX 570 GOP candidate verification", GopStatus);
-      }
-      FreePool(MarkerHandles);
-      if (!GopInstalled) {
-        Bar1LogStatus(L"RX 570 GOP takeover failed; last candidate status",
-                      CandidateStatus);
-        Status = EFI_ERROR(CandidateStatus) ? CandidateStatus : EFI_NOT_FOUND;
-        goto Exit;
-      }
-    }
+    // GOP takeover is intentionally disabled. Leave Clover's existing
+    // graphics driver and console ownership untouched; return to Clover
+    // after the PCI transaction so Windows/ACPI resource testing can proceed.
+    Bar1LogEvent(L"RX 570 GOP takeover disabled; leaving Clover graphics ownership unchanged");
     Bar1LogPrint(L"WARNING: Clover/Windows ACPI resource descriptions have not been rewritten; validate Windows enumeration before normal use.\n");
     Status = EFI_SUCCESS;
     goto Exit;
