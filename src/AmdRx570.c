@@ -2,9 +2,9 @@
 /** @file
   Clover-oriented AMD Polaris Resizable BAR preflight.
 
-  The T7500 has legacy BIOS firmware. This application is expected to be
-  launched by Clover, which supplies the UEFI environment. Do not assume
-  native DXE GCD services are present.
+  The target is an HP ZBook 17 G6. The application is expected to be launched
+  by Clover, which supplies the UEFI environment. Do not assume native DXE
+  GCD services are present.
 
   This machine-specific path performs only the minimum target discovery,
   validation and transaction work for RX 570 04:00.0 and upstream bridge
@@ -2035,7 +2035,7 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
 
   //
   // Narrow, machine-specific transaction. The target BDFs and IDs are
-  // deliberately fixed to the verified T7500 topology; no other bridge or
+  // deliberately fixed to the verified HP ZBook topology; no other bridge or
   // PCI function is modified.
   //
   {
