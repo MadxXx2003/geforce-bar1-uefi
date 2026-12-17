@@ -1,0 +1,26 @@
+## @file
+[Defines]
+  INF_VERSION                    = 0x0001001B
+  BASE_NAME                      = AmdRx570GopDxe
+  FILE_GUID                      = 8A9F67B2-3D4A-4E55-9C5C-1A0D5F7E2B31
+  MODULE_TYPE                    = UEFI_DRIVER
+  VERSION_STRING                 = 1.0
+  ENTRY_POINT                    = AmdRx570GopEntryPoint
+
+[Sources]
+  AmdRx570GopDxe.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+
+[LibraryClasses]
+  UefiDriverEntryPoint
+  UefiBootServicesTableLib
+  MemoryAllocationLib
+  BaseMemoryLib
+  BaseLib
+
+[Protocols]
+  gEfiPciIoProtocolGuid
+  gEfiGraphicsOutputProtocolGuid
+  gEfiDriverBindingProtocolGuid
