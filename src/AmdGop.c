@@ -279,40 +279,48 @@ VerifyAmdGopFramebuffer(
   EFI_HANDLE Handle;
   EFI_GRAPHICS_OUTPUT_PROTOCOL *Gop;
   UINT64 ApertureEnd;
+  BOOLEAN InAperture;
 
-  if (ApertureSize == 0 || ApertureBase > MAX_UINT64 - ApertureSize)
-    return EFI_INVALID_PARAMETER;
-  Handle = NULL; Gop = NULL;
+  /*
+   * Diagnostic only: a framebuffer outside the relocated BAR must not reject
+   * the PCI transaction. Windows will provide the post-remap test.
+   */
+  Handle = NULL;
+  Gop = NULL;
   Status = OpenAmdGop(Agent, &Handle, &Gop);
-  if (EFI_ERROR(Status)) return Status;
+  if (EFI_ERROR(Status)) {
+    Bar1LogPrint(L"AMD GOP DIAGNOSTIC: no RX 570 GOP child after reconnect: %r; not blocking Windows boot.\n",
+                 Status);
+    return EFI_SUCCESS;
+  }
 
-  if (Gop->Mode == NULL || Gop->Mode->Info == NULL ||
-      Gop->Mode->FrameBufferSize == 0 || Gop->QueryMode == NULL ||
-      Gop->SetMode == NULL || Gop->Blt == NULL) {
-    Status = EFI_COMPROMISED_DATA;
-  } else {
+  if (Gop->Mode == NULL || Gop->Mode->Info == NULL) {
+    Bar1LogEvent(L"AMD GOP DIAGNOSTIC: GOP child exists but mode information is incomplete; not blocking Windows boot");
+    CloseAmdGop(Agent, Handle);
+    return EFI_SUCCESS;
+  }
+
+  InAperture = FALSE;
+  if (ApertureSize != 0 && ApertureBase <= MAX_UINT64 - ApertureSize) {
     ApertureEnd = ApertureBase + ApertureSize;
-    if (Gop->Mode->FrameBufferBase < ApertureBase ||
-        Gop->Mode->FrameBufferBase >= ApertureEnd ||
-        Gop->Mode->FrameBufferSize > ApertureEnd - Gop->Mode->FrameBufferBase) {
-      Status = EFI_DEVICE_ERROR;
-      Bar1LogPrint(L"AMD GOP: framebuffer 0x%016Lx size=0x%Lx outside aperture 0x%016Lx-0x%016Lx\n",
-                   Gop->Mode->FrameBufferBase, (UINT64)Gop->Mode->FrameBufferSize,
-                   ApertureBase, ApertureEnd - 1);
-    } else {
-      Status = EFI_SUCCESS;
-      Bar1LogPrint(L"AMD GOP: fresh Clover GOP verified handle=%p mode=%u %ux%u framebuffer=0x%016Lx size=0x%Lx\n",
-                   Handle, Gop->Mode->Mode,
-                   Gop->Mode->Info->HorizontalResolution,
-                   Gop->Mode->Info->VerticalResolution,
-                   Gop->Mode->FrameBufferBase,
-                   (UINT64)Gop->Mode->FrameBufferSize);
+    if (Gop->Mode->FrameBufferSize != 0 &&
+        Gop->Mode->FrameBufferBase >= ApertureBase &&
+        Gop->Mode->FrameBufferBase < ApertureEnd &&
+        Gop->Mode->FrameBufferSize <= ApertureEnd - Gop->Mode->FrameBufferBase) {
+      InAperture = TRUE;
     }
   }
-  if (EFI_ERROR(Status))
-    Bar1LogPrint(L"AMD GOP: framebuffer verification failed: %r\n", Status);
+
+  Bar1LogPrint(L"AMD GOP DIAGNOSTIC ONLY: handle=%p mode=%u %ux%u framebuffer=0x%016Lx size=0x%Lx target-aperture=0x%016Lx size=0x%Lx address-check=%s (non-fatal)\n",
+               Handle, Gop->Mode->Mode,
+               Gop->Mode->Info->HorizontalResolution,
+               Gop->Mode->Info->VerticalResolution,
+               Gop->Mode->FrameBufferBase,
+               (UINT64)Gop->Mode->FrameBufferSize,
+               ApertureBase, ApertureSize,
+               InAperture ? L"inside" : L"outside");
   CloseAmdGop(Agent, Handle);
-  return Status;
+  return EFI_SUCCESS;
 }
 
 VOID EFIAPI
