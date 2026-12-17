@@ -626,7 +626,18 @@ AuditTargetApertureConflicts (
       } else if (Address->ResType == ACPI_ADDRESS_SPACE_TYPE_MEM) {
         BarBase = Address->AddrRangeMin;
         BarLength = Address->AddrLen;
-        if (RangesOverlap (
+        if (BarLength == 0 ||
+            BarBase > MAX_UINT64 - (BarLength - 1)) {
+          Bar1LogPrint (
+            L"RESOURCE AUDIT INCOMPLETE: invalid memory BAR range at %04x:%02x:%02x.%x BAR%u; refusing transaction.\n",
+            Records[Index].Segment,
+            Records[Index].Bus,
+            Records[Index].Device,
+            Records[Index].Function,
+            Bar
+            );
+          AuditIncomplete = TRUE;
+        } else if (RangesOverlap (
               BarBase,
               BarLength,
               AMD_TARGET_BAR0_BASE,
@@ -777,6 +788,7 @@ AuditTargetApertureConflicts (
   MapSize += DescSize * 8;
   Status = gBS->AllocatePool(EfiLoaderData, MapSize, (VOID **)&Map);
   if (EFI_ERROR(Status) || Map == NULL) {
+    Bar1LogPrint (L"RESOURCE AUDIT INCOMPLETE: cannot allocate memory-map snapshot (%r).\n", Status);
     return EFI_OUT_OF_RESOURCES;
   }
 
@@ -789,11 +801,16 @@ AuditTargetApertureConflicts (
 
   for (Offset = 0; Offset + DescSize <= MapSize; Offset += DescSize) {
     Desc = (EFI_MEMORY_DESCRIPTOR *)((UINT8 *)Map + Offset);
-    if (!IsBlockingMemoryType(Desc->Type) ||
-        Desc->NumberOfPages == 0 ||
+    if (!IsBlockingMemoryType(Desc->Type)) {
+      continue;
+    }
+
+    if (Desc->NumberOfPages == 0 ||
         Desc->NumberOfPages > (MAX_UINT64 / EFI_PAGE_SIZE) ||
         Desc->PhysicalStart >
           MAX_UINT64 - ((UINT64)Desc->NumberOfPages * EFI_PAGE_SIZE - 1)) {
+      Bar1LogPrint (L"RESOURCE AUDIT INCOMPLETE: invalid UEFI memory descriptor encountered; refusing transaction.\n");
+      AuditIncomplete = TRUE;
       continue;
     }
 
