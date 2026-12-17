@@ -270,7 +270,7 @@ TryWindowsFileSystemEntry (
     return EFI_OUT_OF_RESOURCES;
   }
 
-  Bar1LogPrint(L"Trying Windows Boot Manager at \\\\EFI\\\\Microsoft\\\\Boot\\\\bootmgfw.efi on an available EFI filesystem.\\n");
+  Bar1LogPrint(L"Trying Windows Boot Manager at \\EFI\\Microsoft\\Boot\\\\bootmgfw.efi on an available EFI filesystem.\n");
   Status = gBS->LoadImage(
                   TRUE,
                   ParentImageHandle,
@@ -286,10 +286,10 @@ TryWindowsFileSystemEntry (
 
   Status = gBS->StartImage(ChildImage, &ExitDataSize, &ExitData);
   if (ExitData != NULL) {
-    Bar1LogPrint(L"Windows Boot Manager returned: %s\\n", ExitData);
+    Bar1LogPrint(L"Windows Boot Manager returned: %s\n", ExitData);
     gBS->FreePool(ExitData);
   } else {
-    Bar1LogPrint(L"Windows Boot Manager returned: %r\\n", Status);
+    Bar1LogPrint(L"Windows Boot Manager returned: %r\n", Status);
   }
 
   gBS->UnloadImage(ChildImage);
@@ -320,7 +320,7 @@ WindowsBootFileSystemFallback (
                   &Handles
                   );
   if (EFI_ERROR(Status) || Count == 0) {
-    Bar1LogPrint(L"No EFI filesystem handles were available for Windows fallback discovery.\\n");
+    Bar1LogPrint(L"No EFI filesystem handles were available for Windows fallback discovery.\n");
     return EFI_NOT_FOUND;
   }
 
