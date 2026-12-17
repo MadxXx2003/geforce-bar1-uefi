@@ -255,6 +255,7 @@ EFI_STATUS
 AuditHostRootBridgeWindow (
   IN EFI_HANDLE ImageHandle,
   IN AMD_PCI_RECORD *TargetBridge,
+  IN BOOLEAN PostTransaction,
   OUT BOOLEAN *TargetWindowCovered,
   OUT UINT64 *TargetWindowBase,
   OUT UINT64 *TargetWindowEnd
@@ -400,7 +401,22 @@ AuditHostRootBridgeWindow (
             DescriptorEnd = Address->AddrRangeMax;
             if (DescriptorBase <= DescriptorEnd &&
                 (DescriptorBase <= TargetEnd &&
-               AMD_TARGET_BAR0_BASE <= DescriptorEnd)) {
+                 AMD_TARGET_BAR0_BASE <= DescriptorEnd)) {
+              if (PostTransaction &&
+                  (RangesOverlap(DescriptorBase, DescriptorEnd - DescriptorBase + 1,
+                                 WINDOWS_CONFLICT_RANGE1_BASE,
+                                 WINDOWS_CONFLICT_RANGE1_END - WINDOWS_CONFLICT_RANGE1_BASE + 1) ||
+                   RangesOverlap(DescriptorBase, DescriptorEnd - DescriptorBase + 1,
+                                 WINDOWS_CONFLICT_RANGE2_BASE,
+                                 WINDOWS_CONFLICT_RANGE2_END - WINDOWS_CONFLICT_RANGE2_BASE + 1))) {
+                Bar1LogPrint(
+                  L"WINDOWS-REPORTED RANGE STILL ADVERTISED BY HOST ROOT BRIDGE: segment=%u [0x%016Lx-0x%016Lx].\n",
+                  RootIo->SegmentNumber,
+                  DescriptorBase,
+                  DescriptorEnd
+                  );
+                Conflict = TRUE;
+              }
               if (IsTargetRoot) {
                 if (Address->AddrTranslationOffset != 0) {
                   Bar1LogPrint (
@@ -993,6 +1009,7 @@ AuditTargetApertureConflicts (
   Status = AuditHostRootBridgeWindow (
              ImageHandle,
              &Records[TargetBridgeIndex],
+             PostTransaction,
              &TargetRootWindowCovered,
              &TargetRootWindowBase,
              &TargetRootWindowEnd
@@ -1298,25 +1315,6 @@ AuditTargetApertureConflicts (
       Conflict = TRUE;
     }
 
-    if (PostTransaction && WindowBase <= WindowLimit &&
-        (RangesOverlap(WindowBase, WindowLimit - WindowBase + 1,
-                       WINDOWS_CONFLICT_RANGE1_BASE,
-                       WINDOWS_CONFLICT_RANGE1_END - WINDOWS_CONFLICT_RANGE1_BASE + 1) ||
-         RangesOverlap(WindowBase, WindowLimit - WindowBase + 1,
-                       WINDOWS_CONFLICT_RANGE2_BASE,
-                       WINDOWS_CONFLICT_RANGE2_END - WINDOWS_CONFLICT_RANGE2_BASE + 1))) {
-      Bar1LogPrint(
-        L"WINDOWS-REPORTED RANGE CLAIMED BY PREFETCH BRIDGE: %04x:%02x:%02x.%x [0x%016Lx-0x%016Lx].\n",
-        Records[Index].Segment,
-        Records[Index].Bus,
-        Records[Index].Device,
-        Records[Index].Function,
-        WindowBase,
-        WindowLimit
-        );
-      Conflict = TRUE;
-    }
-
     if (WindowBase <= WindowLimit &&
         WindowBase <= AMD_TARGET_APERTURE_END &&
         AMD_TARGET_BAR0_BASE <= WindowLimit) {
@@ -1370,6 +1368,25 @@ AuditTargetApertureConflicts (
 
       WindowBase |= ((UINT64)UpperBase << 32);
       WindowLimit |= ((UINT64)UpperLimit << 32);
+    }
+
+    if (PostTransaction && WindowBase <= WindowLimit &&
+        (RangesOverlap(WindowBase, WindowLimit - WindowBase + 1,
+                       WINDOWS_CONFLICT_RANGE1_BASE,
+                       WINDOWS_CONFLICT_RANGE1_END - WINDOWS_CONFLICT_RANGE1_BASE + 1) ||
+         RangesOverlap(WindowBase, WindowLimit - WindowBase + 1,
+                       WINDOWS_CONFLICT_RANGE2_BASE,
+                       WINDOWS_CONFLICT_RANGE2_END - WINDOWS_CONFLICT_RANGE2_BASE + 1))) {
+      Bar1LogPrint(
+        L"WINDOWS-REPORTED RANGE CLAIMED BY PREFETCH BRIDGE: %04x:%02x:%02x.%x [0x%016Lx-0x%016Lx].\n",
+        Records[Index].Segment,
+        Records[Index].Bus,
+        Records[Index].Device,
+        Records[Index].Function,
+        WindowBase,
+        WindowLimit
+        );
+      Conflict = TRUE;
     }
 
     if (WindowBase <= WindowLimit &&
