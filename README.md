@@ -43,47 +43,18 @@ conflict, capture bar1-log.txt and return to the ACPI/root-bridge resource
 handoff. Do not treat a successful PCI config readback as proof that Windows
 accepted the new resource map.
 
-## GOP driver status
+## GOP driver status — paused
 
-This branch adds a separate resident `AmdRx570GopDxe.efi` UEFI driver. It
-uses the RX 570's legacy VBE BIOS to enumerate 32-bit linear-framebuffer modes
-and publishes those modes through `EFI_GRAPHICS_OUTPUT_PROTOCOL`. It is
-restricted to PCI function `0000:04:00.0` (1002:67DF); it does not bind to
-HDMI audio function `04:00.1`.
+The experimental AmdRx570GopDxe.efi driver is retained in the source tree
+for future work, but it is NOT part of the current test workflow and must
+not be loaded by Clover. The remap application no longer searches for the
+driver, disconnects any graphics controller, calls ConnectController(), or
+attempts GOP takeover. It also skips the VBE / INT 10h diagnostic probe.
 
-Clover must load `AmdRx570GopDxe.efi` before launching
-`GeForceBar1Uefi.efi`. The driver initially declines the GPU because BAR0
-still has its original address. After the remap transaction, the application
-calls `ConnectController()` on only the RX 570 endpoint. The resident driver
-then checks the relocated BAR0 and attempts to install GOP.
-
-The driver uses PCI I/O memory reads/writes for GOP BLT operations and the
-VBE INT 10h thunk for mode setting. It does not assume that a C pointer to
-the 64-bit framebuffer is directly mapped by Clover.
-
-**This is an initial implementation, not yet a validated release.** A
-successful build or protocol installation does not prove that the T7500 BIOS
-will permit VBE mode setting after relocation, that the LFB is electrically
-usable, or that Clover's console switches to this GOP. Verify the log's
-`RX 570 GOP installed` entry and test QueryMode/SetMode/BLT before relying
-on it. Keep the existing Clover video driver enabled as a fallback.
-
-### Clover setup
-
-1. For Clover r4986 and newer, copy `AmdRx570GopDxe.efi` into
-   `EFI/CLOVER/drivers/UEFI`. Older Clover revisions use
-   `EFI/CLOVER/drivers64UEFI`.
-2. Ensure the driver is not listed under Clover's `DisableDrivers` setting.
-   Clover normally scans the appropriate UEFI driver directory.
-3. Keep the existing Clover video driver enabled for recovery.
-4. Run `GeForceBar1Uefi.efi` after Clover has loaded its drivers.
-5. Check `bar1-log.txt` for the post-remap connection and GOP installation
-   messages.
-
-The driver must be loaded before the remap application; loading it afterward
-will not provide the intended automatic reconnect path unless the GPU is
-explicitly reconnected.
-
+Keep Clover's existing graphics driver and console ownership unchanged. The
+current test build is intended only to perform the narrow RX 570 / upstream
+bridge PCI transaction and return to Clover. Windows ACPI resource validation
+takes priority; GOP work will resume only after that path is verified.
 
 ## Build
 
