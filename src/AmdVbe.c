@@ -17,7 +17,7 @@
 
 #define AMD_VBE_INT10                 0x10
 #define AMD_VBE_CONTROLLER_INFO       0x4F00
-#define AMD_VBE_MODE_INFO             0x4F01
+#define AMD_VBE_FUNCTION_MODE_INFO            0x4F01
 #define AMD_VBE_SUCCESS               0x004F
 #define AMD_VBE_MODE_SUPPORTED        0x0001
 #define AMD_VBE_MODE_GRAPHICS         0x0010
@@ -83,7 +83,7 @@ typedef struct {
   UINT8  LinReservedFieldPosition;
   UINT32 MaxPixelClock;
   UINT8  Pad[190];
-} AMD_VBE_MODE_INFO;
+} AMD_VBE_MODE_INFO_BLOCK;
 #pragma pack()
 
 typedef struct {
@@ -231,7 +231,7 @@ ProbeAmdVbeModes(
   UINTN ThunkPages;
   EFI_PHYSICAL_ADDRESS ThunkAddress;
   AMD_VBE_INFO *Info;
-  AMD_VBE_MODE_INFO *ModeInfo;
+  AMD_VBE_MODE_INFO_BLOCK *ModeInfo;
   IA32_REGISTER_SET Registers;
   UINT64 ModeListAddress;
   UINT16 ModeNumber;
@@ -253,7 +253,7 @@ ProbeAmdVbeModes(
   ModeAddress = 0;
   ThunkAddress = 0;
   InfoPages = EFI_SIZE_TO_PAGES(sizeof(AMD_VBE_INFO) + 16);
-  ModePages = EFI_SIZE_TO_PAGES(sizeof(AMD_VBE_MODE_INFO) + 16);
+  ModePages = EFI_SIZE_TO_PAGES(sizeof(AMD_VBE_MODE_INFO_BLOCK) + 16);
   ModesSeen = 0;
   LfbModes = 0;
   FoundUsable = FALSE;
@@ -301,7 +301,7 @@ ProbeAmdVbeModes(
   }
 
   Info = (AMD_VBE_INFO *)(UINTN)InfoAddress;
-  ModeInfo = (AMD_VBE_MODE_INFO *)(UINTN)ModeAddress;
+  ModeInfo = (AMD_VBE_MODE_INFO_BLOCK *)(UINTN)ModeAddress;
   SetMem(Info, sizeof(*Info), 0);
   CopyMem(Info->Signature, "VBE2", 4);
 
@@ -341,7 +341,7 @@ ProbeAmdVbeModes(
     ++ModesSeen;
 
     SetMem(ModeInfo, sizeof(*ModeInfo), 0);
-    Status = CallVbe(&Thunk, AMD_VBE_MODE_INFO, ModeNumber,
+    Status = CallVbe(&Thunk, AMD_VBE_FUNCTION_MODE_INFO, ModeNumber,
                      ModeAddress, &Registers);
     if (EFI_ERROR(Status)) continue;
 
