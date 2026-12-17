@@ -15,7 +15,6 @@
 [Sources]
   src/GeForceBar1Uefi.c
   src/Bar1Log.c
-  src/WindowsBoot.c
   src/AmdRx570.c
   src/AmdGop.c
   src/AmdVbe.c
