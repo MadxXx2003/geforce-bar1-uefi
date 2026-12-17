@@ -44,7 +44,7 @@ typedef struct {
   UINT32 Capabilities;
   UINT32 VideoModePtr;
   UINT16 TotalMemory;
-  UINT8 Reserved[236];
+  UINT8 Reserved[492];
 } RX_VBE_INFO;
 
 typedef struct {
@@ -100,7 +100,12 @@ AllocLow(UINTN Size, EFI_PHYSICAL_ADDRESS *Address, UINTN *Pages)
   if (Size == 0 || Address == NULL || Pages == NULL) return EFI_INVALID_PARAMETER;
   *Pages = EFI_SIZE_TO_PAGES(Size);
   Max = LOW_MEM_MAX;
-  return gBS->AllocatePages(AllocateMaxAddress, EfiACPIMemoryNVS, *Pages, &Max);
+  {
+    EFI_STATUS Status;
+    Status = gBS->AllocatePages(AllocateMaxAddress, EfiACPIMemoryNVS, *Pages, &Max);
+    if (!EFI_ERROR(Status)) *Address = Max;
+    return Status;
+  }
 }
 
 STATIC VOID
