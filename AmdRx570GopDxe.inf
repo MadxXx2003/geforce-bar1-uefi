@@ -22,6 +22,5 @@
 
 [Protocols]
   gEfiPciIoProtocolGuid
-  gEfiDevicePathProtocolGuid
   gEfiGraphicsOutputProtocolGuid
   gEfiDriverBindingProtocolGuid
