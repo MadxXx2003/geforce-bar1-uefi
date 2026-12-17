@@ -18,6 +18,7 @@
   src/AmdRx570.c
   src/AmdGop.c
   src/AmdVbe.c
+  src/WindowsBoot.c
 
 [Packages]
   MdePkg/MdePkg.dec
@@ -25,6 +26,7 @@
 [LibraryClasses]
   UefiApplicationEntryPoint
   UefiBootServicesTableLib
+  UefiRuntimeServicesTableLib
   UefiLib
   MemoryAllocationLib
   BaseMemoryLib
