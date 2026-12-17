@@ -486,7 +486,9 @@ AuditTargetApertureConflicts (
   IN EFI_HANDLE ImageHandle,
   IN AMD_PCI_RECORD *Records,
   IN UINTN Count,
-  IN UINTN TargetBridgeIndex
+  IN UINTN TargetGpuIndex,
+  IN UINTN TargetBridgeIndex,
+  IN BOOLEAN PostTransaction
   )
 {
   EFI_STATUS Status;
@@ -544,6 +546,51 @@ AuditTargetApertureConflicts (
     AuditIncomplete = TRUE;
   }
 
+  if (PostTransaction) {
+    UINT32 GpuBar0Low;
+    UINT32 GpuBar0High;
+    UINT32 GpuBar2Low;
+    UINT32 GpuBar2High;
+    UINT32 RebarControl;
+    UINT32 PrefLow;
+    UINT32 PrefBaseHigh;
+    UINT32 PrefLimitHigh;
+
+    if (EFI_ERROR(Read32(Records[TargetGpuIndex].PciIo, PCI_CFG_BAR0, &GpuBar0Low)) ||
+        EFI_ERROR(Read32(Records[TargetGpuIndex].PciIo, PCI_CFG_BAR0 + 4, &GpuBar0High)) ||
+        EFI_ERROR(Read32(Records[TargetGpuIndex].PciIo, 0x18, &GpuBar2Low)) ||
+        EFI_ERROR(Read32(Records[TargetGpuIndex].PciIo, 0x1C, &GpuBar2High)) ||
+        EFI_ERROR(Read32(Records[TargetGpuIndex].PciIo, 0x100, &RebarControl))) {
+      Bar1LogPrint(L"POST-AUDIT INCOMPLETE: could not reread RX 570 BAR/ReBAR registers.\n");
+      AuditIncomplete = TRUE;
+    } else if (GpuBar0Low != 0x0000000CU ||
+               GpuBar0High != (UINT32)(AMD_TARGET_BAR0_BASE >> 32) ||
+               GpuBar2Low != (UINT32)(AMD_TARGET_BAR2_BASE & 0xFFFFFFF0ULL) + 0x0CU ||
+               GpuBar2High != (UINT32)(AMD_TARGET_BAR2_BASE >> 32) ||
+               ((RebarControl >> REBAR_SIZE_SHIFT) & REBAR_SIZE_MASK) != REBAR_4G_SIZE_INDEX) {
+      Bar1LogPrint(
+        L"POST-AUDIT GPU MISMATCH: BAR0=%08x:%08x BAR2=%08x:%08x ReBAR=%08x.\n",
+        GpuBar0High, GpuBar0Low, GpuBar2High, GpuBar2Low, RebarControl
+        );
+      Conflict = TRUE;
+    }
+
+    if (EFI_ERROR(Read32(Records[TargetBridgeIndex].PciIo, PCI_CFG_PREF_WINDOW, &PrefLow)) ||
+        EFI_ERROR(Read32(Records[TargetBridgeIndex].PciIo, PCI_CFG_PREF_BASE_UPPER, &PrefBaseHigh)) ||
+        EFI_ERROR(Read32(Records[TargetBridgeIndex].PciIo, PCI_CFG_PREF_LIMIT_UPPER, &PrefLimitHigh))) {
+      Bar1LogPrint(L"POST-AUDIT INCOMPLETE: could not reread Root Port 7 prefetch registers.\n");
+      AuditIncomplete = TRUE;
+    } else if ((PrefLow & 0xFFF1FFF1U) != AMD_TARGET_PREF_LOW ||
+               PrefBaseHigh != AMD_TARGET_PREF_BASE_HI ||
+               PrefLimitHigh != AMD_TARGET_PREF_LIMIT_HI) {
+      Bar1LogPrint(
+        L"POST-AUDIT ROOT PORT MISMATCH: prefetch=%08x upperBase=%08x upperLimit=%08x.\n",
+        PrefLow, PrefBaseHigh, PrefLimitHigh
+        );
+      Conflict = TRUE;
+    }
+  }
+
   //
   // Inventory every enumerated PCI function's assigned BARs. GetBarAttributes
   // returns the current host-address base and length without probing BARs by
@@ -551,6 +598,16 @@ AuditTargetApertureConflicts (
   //
   for (Index = 0; Index < Count; Index++) {
     if (Records[Index].PciIo == NULL) {
+      continue;
+    }
+
+    //
+    // PCI I/O's GetBarAttributes() describes its cached pre-enumeration BAR
+    // map. Our transaction intentionally bypasses that cache for this one
+    // endpoint, so after programming validate the RX 570 directly above and
+    // exclude its cached descriptors from the global overlap scan.
+    //
+    if (Index == TargetGpuIndex) {
       continue;
     }
 
