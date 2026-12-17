@@ -655,7 +655,6 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
       EFI_GRAPHICS_OUTPUT_PROTOCOL *Gop = NULL;
       UINTN MarkerIndex;
       EFI_STATUS CandidateStatus = EFI_NOT_FOUND;
-      BOOLEAN ExistingGop = FALSE;
       BOOLEAN GopInstalled = FALSE;
 
       GopStatus = gBS->OpenProtocol(Records[GpuIndex].Handle,
@@ -663,7 +662,6 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
                                     (VOID **)&Gop, ImageHandle, NULL,
                                     EFI_OPEN_PROTOCOL_GET_PROTOCOL);
       if (!EFI_ERROR(GopStatus)) {
-        ExistingGop = TRUE;
         gBS->CloseProtocol(Records[GpuIndex].Handle,
                            &gEfiGraphicsOutputProtocolGuid, ImageHandle, NULL);
         Bar1LogEvent(L"Existing GOP detected on RX 570 controller; disconnecting its driver");
