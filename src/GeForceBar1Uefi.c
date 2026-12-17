@@ -16,6 +16,10 @@ EFI_STATUS
 EFIAPI
 RunAmdRx570Transaction(IN EFI_HANDLE ImageHandle);
 
+EFI_STATUS
+EFIAPI
+BootWindows(IN EFI_HANDLE ImageHandle);
+
 
 EFI_STATUS
 EFIAPI
@@ -40,11 +44,17 @@ UefiMain(
   Status = RunAmdRx570Transaction(ImageHandle);
   if (EFI_ERROR(Status)) {
     Bar1LogPrint(L"AMD PCI remap transaction failed: %r\n", Status);
-    Bar1LogPrint(L"Windows chain-loading is disabled; returning to Clover.\n");
+    Bar1LogPrint(L"Windows chain-loading skipped because the PCI transaction failed.\n");
     Bar1LogStatus(L"AMD RX 570 transaction failed", Status);
   } else {
-    Bar1LogPrint(L"AMD PCI remap transaction passed. Windows chain-loading is disabled; returning to Clover.\n");
-    Bar1LogEvent(L"AMD PCI remap transaction passed; Windows chain-loading disabled");
+    Bar1LogEvent(L"AMD PCI remap transaction passed; GOP framebuffer address is diagnostic-only");
+    Bar1LogEvent(L"Starting Windows Boot Manager with the relocated RX 570 BARs");
+    Status = BootWindows(ImageHandle);
+    if (EFI_ERROR(Status)) {
+      Bar1LogStatus(L"Windows Boot Manager returned", Status);
+    } else {
+      Bar1LogEvent(L"Windows Boot Manager returned control to the EFI application");
+    }
   }
 
   Bar1LogClose();
