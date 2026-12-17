@@ -633,7 +633,7 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
       TxStatus = EFI_DEVICE_ERROR; goto Rollback;
     }
 
-    Bar1LogPrint(L"PCI TRANSACTION PASS: RX 570 BAR0=4GiB at 0x%016Lx, BAR2 at 0x%016Lx; PCI register readback passed.\\n",
+    Bar1LogPrint(L"PCI TRANSACTION PASS: RX 570 BAR0=4GiB at 0x%016Lx, BAR2 at 0x%016Lx; PCI register readback passed.\n",
           AMD_TARGET_BAR0_BASE, AMD_TARGET_BAR2_BASE);
 
     /*
@@ -647,7 +647,6 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
     {
       EFI_STATUS GopStatus;
       EFI_STATUS DisconnectStatus;
-      EFI_STATUS ConnectStatus;
       EFI_HANDLE *MarkerHandles = NULL;
       UINTN MarkerCount = 0;
       EFI_HANDLE CandidateImageHandle = NULL;
@@ -682,7 +681,7 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
         goto Exit;
       }
 
-      Bar1LogPrint(L"Found %u AmdRx570GopDxe marker instance(s); validating each loaded image.\\n",
+      Bar1LogPrint(L"Found %u AmdRx570GopDxe marker instance(s); validating each loaded image.\n",
                    MarkerCount);
 
       if (ExistingGop) {
@@ -728,10 +727,10 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
             Marker->Binding->DriverBindingHandle == MarkerHandles[MarkerIndex]) {
           CandidateImageHandle = Marker->Binding->ImageHandle;
           Marker->Log = AmdRx570GopLogCallback;
-          Bar1LogPrint(L"RX 570 GOP candidate[%u] image=%p; callback installed.\\n",
+          Bar1LogPrint(L"RX 570 GOP candidate[%u] image=%p; callback installed.\n",
                        MarkerIndex, CandidateImageHandle);
         } else {
-          Bar1LogPrint(L"RX 570 GOP candidate[%u] failed marker/binding validation.\\n",
+          Bar1LogPrint(L"RX 570 GOP candidate[%u] failed marker/binding validation.\n",
                        MarkerIndex);
         }
         if (Marker != NULL) {
@@ -743,7 +742,7 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
 
         CandidateStatus = gBS->ConnectController(Records[GpuIndex].Handle,
                                                   &CandidateImageHandle, NULL, FALSE);
-        Bar1LogPrint(L"RX 570 GOP candidate[%u] ConnectController status=%r\\n",
+        Bar1LogPrint(L"RX 570 GOP candidate[%u] ConnectController status=%r\n",
                      MarkerIndex, CandidateStatus);
 
         Gop = NULL;
@@ -753,7 +752,7 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
                                       EFI_OPEN_PROTOCOL_GET_PROTOCOL);
         if (!EFI_ERROR(GopStatus) && Gop != NULL &&
             Gop->Mode != NULL && Gop->Mode->Info != NULL) {
-          Bar1LogPrint(L"RX 570 GOP takeover PASS: candidate=%u mode=%u %ux%u framebuffer=0x%016Lx size=0x%Lx\\n",
+          Bar1LogPrint(L"RX 570 GOP takeover PASS: candidate=%u mode=%u %ux%u framebuffer=0x%016Lx size=0x%Lx\n",
                        MarkerIndex, Gop->Mode->Mode,
                        Gop->Mode->Info->HorizontalResolution,
                        Gop->Mode->Info->VerticalResolution,
@@ -774,7 +773,7 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
         goto Exit;
       }
     }
-    Bar1LogPrint(L"WARNING: Clover/Windows ACPI resource descriptions have not been rewritten; validate Windows enumeration before normal use.\\n");
+    Bar1LogPrint(L"WARNING: Clover/Windows ACPI resource descriptions have not been rewritten; validate Windows enumeration before normal use.\n");
     Status = EFI_SUCCESS;
     goto Exit;
 
