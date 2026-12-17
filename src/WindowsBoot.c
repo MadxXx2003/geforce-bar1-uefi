@@ -151,8 +151,6 @@ BootWindows(
     /* Keep the log available after Windows Boot Manager returns. */
     Bar1LogEvent(L"UEFI fallback: Windows did not take control. Returning to diagnostics.");
     
-    Bar1LogClose();
-    
     if (Handles != NULL) {
       FreePool(Handles);
     }
