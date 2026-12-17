@@ -163,8 +163,9 @@ AmdVbeInt10(
   State.E.FS = Registers->E.FS;
   State.E.GS = Registers->E.GS;
 
-  // Reserved bit 1, IF=1, IOPL=3, all other control flags cleared.
-  State.E.EFLAGS.UintN = 0x3202;
+  // Reserved bit 1, IF=0, IOPL=3. Keep hardware IRQs masked during the
+  // probe because this application does not switch the legacy 8259 mode.
+  State.E.EFLAGS.UintN = 0x3002;
   State.E.CS = VectorSegment;
   State.E.Eip = VectorOffset;
 
@@ -268,7 +269,7 @@ ProbeAmdVbeModes(
   Bar1LogEvent(L"AMD VBE: starting read-only INT 10h / VBE mode discovery");
 
   AsmGetThunk16Properties(&RealModeBufferSize, &ExtraStackSize);
-  if (RealModeBufferSize == 0 ||
+  if (RealModeBufferSize == 0 || ExtraStackSize > MAX_UINT32 - 64 ||
       RealModeBufferSize > MAX_UINT32 - ExtraStackSize - 64) {
     return EFI_UNSUPPORTED;
   }
