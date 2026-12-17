@@ -19,6 +19,7 @@
 #include "AmdVbe.h"
 #include <Library/UefiLib.h>
 #include <Library/MemoryAllocationLib.h>
+#include <IndustryStandard/Acpi10.h>
 
 #define AMD_VENDOR_ID              0x1002
 #define AMD_POLARIS_DEVICE_ID      0x67DF
@@ -206,9 +207,72 @@ VerifyConfig32(
   return ((Actual & Mask) == (Expected & Mask)) ? EFI_SUCCESS : EFI_DEVICE_ERROR;
 }
 
+#define AMD_TARGET_APERTURE_END \
+  (AMD_TARGET_BAR2_BASE + AMD_TARGET_BAR2_SIZE - 1)
+
+STATIC
+BOOLEAN
+RangesOverlap (
+  IN UINT64 ABase,
+  IN UINT64 ALength,
+  IN UINT64 BBase,
+  IN UINT64 BLength
+  )
+{
+  UINT64 AEnd;
+  UINT64 BEnd;
+
+  if (ALength == 0 || BLength == 0 ||
+      ABase > MAX_UINT64 - (ALength - 1) ||
+      BBase > MAX_UINT64 - (BLength - 1)) {
+    return FALSE;
+  }
+
+  AEnd = ABase + ALength - 1;
+  BEnd = BBase + BLength - 1;
+  return (ABase <= BEnd && BBase <= AEnd);
+}
+
+STATIC
+BOOLEAN
+IsBlockingMemoryType (
+  IN UINT32 Type
+  )
+{
+  //
+  // These descriptors occupy physical address space and can prevent the
+  // proposed PCI MMIO aperture from being allocated. MMIO port space is a
+  // different address space and is intentionally excluded.
+  //
+  switch (Type) {
+    case EfiReservedMemoryType:
+    case EfiLoaderCode:
+    case EfiLoaderData:
+    case EfiBootServicesCode:
+    case EfiBootServicesData:
+    case EfiRuntimeServicesCode:
+    case EfiRuntimeServicesData:
+    case EfiConventionalMemory:
+    case EfiUnusableMemory:
+    case EfiACPIReclaimMemory:
+    case EfiACPIMemoryNVS:
+    case EfiMemoryMappedIO:
+    case EfiPalCode:
+    case EfiPersistentMemory:
+      return TRUE;
+    default:
+      return FALSE;
+  }
+}
+
 STATIC
 EFI_STATUS
-CheckTargetMemoryMap(VOID)
+AuditTargetApertureConflicts (
+  IN AMD_PCI_RECORD *Records,
+  IN UINTN Count,
+  IN UINTN GpuIndex,
+  IN UINTN TargetBridgeIndex
+  )
 {
   EFI_STATUS Status;
   EFI_MEMORY_DESCRIPTOR *Map;
@@ -218,54 +282,256 @@ CheckTargetMemoryMap(VOID)
   UINTN DescSize;
   UINT32 DescVersion;
   UINTN Offset;
-  UINT64 DescStart;
+  UINTN Index;
+  UINTN Bar;
+  UINTN Segment;
+  UINTN Bus;
+  UINTN Device;
+  UINTN Function;
+  UINT64 BarBase;
+  UINT64 BarLength;
+  UINT64 Supports;
+  VOID *Resources;
+  EFI_ACPI_ADDRESS_SPACE_DESCRIPTOR *Address;
+  UINT32 Window;
+  UINT32 UpperBase;
+  UINT32 UpperLimit;
+  UINT64 WindowBase;
+  UINT64 WindowLimit;
+  UINT64 WindowLength;
+  UINT64 TargetLength;
+  UINT64 DescBase;
   UINT64 DescLength;
-  UINT64 DescEnd;
-  UINT64 Bar0End;
-  UINT64 Bar2End;
+  BOOLEAN Conflict;
+  BOOLEAN Is64Bit;
+  UINT8 BaseType;
+  UINT8 LimitType;
 
+  Conflict = FALSE;
+  TargetLength = AMD_TARGET_APERTURE_END - AMD_TARGET_BAR0_BASE + 1;
+
+  //
+  // Inventory every enumerated PCI function's assigned BARs. GetBarAttributes
+  // returns the current host-address base and length without probing BARs by
+  // writing all ones, so this audit is read-only.
+  //
+  for (Index = 0; Index < Count; Index++) {
+    if (Records[Index].PciIo == NULL || Index == GpuIndex) {
+      continue;
+    }
+
+    for (Bar = 0; Bar < 6; Bar++) {
+      Resources = NULL;
+      Supports = 0;
+      Status = Records[Index].PciIo->GetBarAttributes (
+                                      Records[Index].PciIo,
+                                      (UINT8)Bar,
+                                      &Supports,
+                                      &Resources
+                                      );
+      if (Status == EFI_UNSUPPORTED) {
+        continue;
+      }
+
+      if (EFI_ERROR(Status) || Resources == NULL) {
+        Bar1LogPrint (
+          L"RESOURCE AUDIT INCOMPLETE: cannot inspect PCI BAR %u at %04x:%02x:%02x.%x (%r); refusing transaction.\n",
+          Bar,
+          Records[Index].Segment,
+          Records[Index].Bus,
+          Records[Index].Device,
+          Records[Index].Function,
+          Status
+          );
+        return EFI_NOT_READY;
+      }
+
+      Address = (EFI_ACPI_ADDRESS_SPACE_DESCRIPTOR *)Resources;
+      if (Address->Desc == ACPI_ADDRESS_SPACE_DESCRIPTOR &&
+          Address->Len >= sizeof(EFI_ACPI_ADDRESS_SPACE_DESCRIPTOR) - 3 &&
+          Address->ResType == ACPI_ADDRESS_SPACE_TYPE_MEM) {
+        BarBase = Address->AddrRangeMin;
+        BarLength = Address->AddrLen;
+        if (RangesOverlap (
+              BarBase,
+              BarLength,
+              AMD_TARGET_BAR0_BASE,
+              TargetLength
+              )) {
+          Bar1LogPrint (
+            L"CONFLICT PCI BAR: %04x:%02x:%02x.%x BAR%u [0x%016Lx-0x%016Lx] overlaps target aperture [0x%016Lx-0x%016Lx].\n",
+            Records[Index].Segment,
+            Records[Index].Bus,
+            Records[Index].Device,
+            Records[Index].Function,
+            Bar,
+            BarBase,
+            BarBase + BarLength - 1,
+            AMD_TARGET_BAR0_BASE,
+            AMD_TARGET_APERTURE_END
+            );
+          Conflict = TRUE;
+        }
+      }
+
+      FreePool(Resources);
+    }
+  }
+
+  //
+  // Check all other Type-1 bridges. A sibling bridge forwarding any part of
+  // the proposed aperture can claim the same address range. The target bridge
+  // itself is excluded; its window is what this transaction will replace.
+  //
+  for (Index = 0; Index < Count; Index++) {
+    if (Records[Index].PciIo == NULL ||
+        Records[Index].HeaderType != PCI_HEADER_TYPE_BRIDGE ||
+        Index == TargetBridgeIndex) {
+      continue;
+    }
+
+    if (EFI_ERROR(Read32(Records[Index].PciIo, 0x20, &Window))) {
+      continue;
+    }
+
+    WindowBase = ((UINT64)(Window & 0x0000FFF0U)) << 16;
+    WindowLimit = (((UINT64)((Window >> 16) & 0x0000FFF0U)) << 16) | 0xFFFFFULL;
+    if (WindowBase <= WindowLimit &&
+        RangesOverlap (
+          WindowBase,
+          WindowLimit - WindowBase + 1,
+          AMD_TARGET_BAR0_BASE,
+          TargetLength
+          )) {
+      Bar1LogPrint (
+        L"CONFLICT PCI BRIDGE MEMORY WINDOW: %04x:%02x:%02x.%x [0x%016Lx-0x%016Lx] overlaps target aperture.\n",
+        Records[Index].Segment,
+        Records[Index].Bus,
+        Records[Index].Device,
+        Records[Index].Function,
+        WindowBase,
+        WindowLimit
+        );
+      Conflict = TRUE;
+    }
+
+    if (EFI_ERROR(Read32(Records[Index].PciIo, 0x24, &Window))) {
+      continue;
+    }
+
+    BaseType = (UINT8)(Window & 0x0F);
+    LimitType = (UINT8)((Window >> 16) & 0x0F);
+    Is64Bit = (BaseType == 1 && LimitType == 1);
+    if ((!Is64Bit && (BaseType != 0 || LimitType != 0))) {
+      continue;
+    }
+
+    WindowBase = ((UINT64)(Window & 0x0000FFF0U)) << 16;
+    WindowLimit = (((UINT64)((Window >> 16) & 0x0000FFF0U)) << 16) | 0xFFFFFULL;
+
+    if (Is64Bit) {
+      if (EFI_ERROR(Read32(Records[Index].PciIo, 0x28, &UpperBase)) ||
+          EFI_ERROR(Read32(Records[Index].PciIo, 0x2C, &UpperLimit))) {
+        Bar1LogPrint (
+          L"RESOURCE AUDIT INCOMPLETE: cannot read 64-bit prefetch window at %04x:%02x:%02x.%x; refusing transaction.\n",
+          Records[Index].Segment,
+          Records[Index].Bus,
+          Records[Index].Device,
+          Records[Index].Function
+          );
+        return EFI_NOT_READY;
+      }
+
+      WindowBase |= ((UINT64)UpperBase << 32);
+      WindowLimit |= ((UINT64)UpperLimit << 32);
+    }
+
+    if (WindowBase <= WindowLimit &&
+        RangesOverlap (
+          WindowBase,
+          WindowLimit - WindowBase + 1,
+          AMD_TARGET_BAR0_BASE,
+          TargetLength
+          )) {
+      Bar1LogPrint (
+        L"CONFLICT PCI BRIDGE PREFETCH WINDOW: %04x:%02x:%02x.%x [0x%016Lx-0x%016Lx] overlaps target aperture.\n",
+        Records[Index].Segment,
+        Records[Index].Bus,
+        Records[Index].Device,
+        Records[Index].Function,
+        WindowBase,
+        WindowLimit
+        );
+      Conflict = TRUE;
+    }
+  }
+
+  //
+  // Walk the complete UEFI physical memory map, not merely the two endpoint
+  // BAR ranges. Any allocated RAM, firmware reservation, or existing MMIO
+  // descriptor inside the proposed aperture can prevent safe reassignment.
+  //
   Map = NULL;
   MapSize = 0;
   DescSize = 0;
   Status = gBS->GetMemoryMap(&MapSize, Map, &MapKey, &DescSize, &DescVersion);
-  if (Status != EFI_BUFFER_TOO_SMALL || DescSize < sizeof(EFI_MEMORY_DESCRIPTOR)) {
-    Bar1LogPrint(L"GetMemoryMap sizing failed: %r descSize=%u\n", Status, DescSize);
-    return EFI_UNSUPPORTED;
+  if (Status != EFI_BUFFER_TOO_SMALL ||
+      DescSize < sizeof(EFI_MEMORY_DESCRIPTOR)) {
+    Bar1LogPrint (L"RESOURCE AUDIT INCOMPLETE: GetMemoryMap sizing failed (%r).\n", Status);
+    return EFI_NOT_READY;
   }
-  MapSize += DescSize * 4;
+
+  MapSize += DescSize * 8;
   Status = gBS->AllocatePool(EfiLoaderData, MapSize, (VOID **)&Map);
-  if (EFI_ERROR(Status) || Map == NULL) return EFI_OUT_OF_RESOURCES;
+  if (EFI_ERROR(Status) || Map == NULL) {
+    return EFI_OUT_OF_RESOURCES;
+  }
 
   Status = gBS->GetMemoryMap(&MapSize, Map, &MapKey, &DescSize, &DescVersion);
   if (EFI_ERROR(Status)) {
-    Bar1LogPrint(L"GetMemoryMap failed: %r\n", Status);
     gBS->FreePool(Map);
-    return Status;
+    Bar1LogPrint (L"RESOURCE AUDIT INCOMPLETE: GetMemoryMap failed (%r).\n", Status);
+    return EFI_NOT_READY;
   }
-
-  Bar0End = AMD_TARGET_BAR0_BASE + AMD_TARGET_BAR0_SIZE - 1;
-  Bar2End = AMD_TARGET_BAR2_BASE + AMD_TARGET_BAR2_SIZE - 1;
 
   for (Offset = 0; Offset + DescSize <= MapSize; Offset += DescSize) {
     Desc = (EFI_MEMORY_DESCRIPTOR *)((UINT8 *)Map + Offset);
-    if (Desc->NumberOfPages == 0 ||
+    if (!IsBlockingMemoryType(Desc->Type) ||
+        Desc->NumberOfPages == 0 ||
         Desc->NumberOfPages > (MAX_UINT64 / EFI_PAGE_SIZE) ||
-        Desc->PhysicalStart > MAX_UINT64 - ((UINT64)Desc->NumberOfPages * EFI_PAGE_SIZE - 1)) {
+        Desc->PhysicalStart >
+          MAX_UINT64 - ((UINT64)Desc->NumberOfPages * EFI_PAGE_SIZE - 1)) {
       continue;
     }
-    DescStart = Desc->PhysicalStart;
+
+    DescBase = Desc->PhysicalStart;
     DescLength = (UINT64)Desc->NumberOfPages * EFI_PAGE_SIZE;
-    DescEnd = DescStart + DescLength - 1;
-    if ((DescStart <= Bar0End && DescEnd >= AMD_TARGET_BAR0_BASE) ||
-        (DescStart <= Bar2End && DescEnd >= AMD_TARGET_BAR2_BASE)) {
-      Bar1LogPrint(L"ABORT: UEFI memory descriptor type=%u overlaps target MMIO: 0x%016Lx-0x%016Lx\n",
-            Desc->Type, DescStart, DescEnd);
-      gBS->FreePool(Map);
-      return EFI_ACCESS_DENIED;
+    if (RangesOverlap (
+          DescBase,
+          DescLength,
+          AMD_TARGET_BAR0_BASE,
+          TargetLength
+          )) {
+      Bar1LogPrint (
+        L"CONFLICT UEFI MEMORY MAP: type=%u [0x%016Lx-0x%016Lx] overlaps target aperture [0x%016Lx-0x%016Lx].\n",
+        Desc->Type,
+        DescBase,
+        DescBase + DescLength - 1,
+        AMD_TARGET_BAR0_BASE,
+        AMD_TARGET_APERTURE_END
+        );
+      Conflict = TRUE;
     }
   }
 
   gBS->FreePool(Map);
+
+  if (Conflict) {
+    Bar1LogPrint (L"RESOURCE AUDIT FAILED: one or more existing allocations block the RX 570 aperture; no PCI writes performed.\n");
+    return EFI_ACCESS_DENIED;
+  }
+
+  Bar1LogPrint (L"RESOURCE AUDIT PASS: no PCI BAR, sibling bridge window, or blocking UEFI memory descriptor overlaps the complete 64-bit target aperture.\n");
   return EFI_SUCCESS;
 }
 
@@ -495,9 +761,9 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
       goto Exit;
     }
 
-    Status = CheckTargetMemoryMap();
+    Status = AuditTargetApertureConflicts(Records, Count, GpuIndex, BridgeIndex);
     if (EFI_ERROR(Status)) {
-      Bar1LogPrint(L"ABORT: target MMIO intersects a UEFI memory-map descriptor.\n");
+      Bar1LogPrint(L"ABORT: global resource-conflict audit did not pass; no PCI writes performed.\n");
       goto Exit;
     }
 
