@@ -650,10 +650,13 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
       EFI_STATUS ConnectStatus;
       EFI_HANDLE *MarkerHandles = NULL;
       UINTN MarkerCount = 0;
-      EFI_HANDLE DriverImageHandle = NULL;
+      EFI_HANDLE CandidateImageHandle = NULL;
       AMD_RX570_GOP_DRIVER_MARKER *Marker = NULL;
       EFI_GRAPHICS_OUTPUT_PROTOCOL *Gop = NULL;
+      UINTN MarkerIndex;
+      EFI_STATUS CandidateStatus = EFI_NOT_FOUND;
       BOOLEAN ExistingGop = FALSE;
+      BOOLEAN GopInstalled = FALSE;
 
       GopStatus = gBS->OpenProtocol(Records[GpuIndex].Handle,
                                     &gEfiGraphicsOutputProtocolGuid,
@@ -679,36 +682,8 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
         goto Exit;
       }
 
-      if (MarkerCount != 1) {
-        Bar1LogPrint(L"Expected one AmdRx570GopDxe marker; found %u. Refusing ambiguous takeover.\\n",
-                     MarkerCount);
-        FreePool(MarkerHandles);
-        Status = EFI_COMPROMISED_DATA;
-        goto Exit;
-      }
-
-      GopStatus = gBS->OpenProtocol(MarkerHandles[0],
-                                    &(EFI_GUID)AMD_RX570_GOP_MARKER_GUID,
-                                    (VOID **)&Marker, ImageHandle, NULL,
-                                    EFI_OPEN_PROTOCOL_GET_PROTOCOL);
-      if (!EFI_ERROR(GopStatus) && Marker != NULL &&
-          Marker->Signature == AMD_RX570_GOP_MARKER_SIGNATURE &&
-          Marker->Binding != NULL) {
-        DriverImageHandle = Marker->Binding->ImageHandle;
-        Marker->Log = AmdRx570GopLogCallback;
-        Bar1LogPrint(L"RX 570 GOP driver image handle=%p; diagnostic callback installed.\\n",
-                     DriverImageHandle);
-      }
-      if (Marker != NULL) {
-        gBS->CloseProtocol(MarkerHandles[0], &(EFI_GUID)AMD_RX570_GOP_MARKER_GUID,
-                           ImageHandle, NULL);
-      }
-      FreePool(MarkerHandles);
-      if (DriverImageHandle == NULL) {
-        Bar1LogStatus(L"AmdRx570GopDxe marker validation", EFI_COMPROMISED_DATA);
-        Status = EFI_COMPROMISED_DATA;
-        goto Exit;
-      }
+      Bar1LogPrint(L"Found %u AmdRx570GopDxe marker instance(s); validating each loaded image.\\n",
+                   MarkerCount);
 
       if (ExistingGop) {
         DisconnectStatus = gBS->DisconnectController(Records[GpuIndex].Handle,
@@ -733,28 +708,69 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
         }
       }
 
-      ConnectStatus = gBS->ConnectController(Records[GpuIndex].Handle,
-                                              &DriverImageHandle, NULL, FALSE);
-      Bar1LogStatus(L"RX 570 AmdRx570GopDxe targeted ConnectController", ConnectStatus);
+      /*
+       * Clover can leave more than one loaded instance of this driver (for
+       * example, when the same EFI image is present in multiple scan paths).
+       * Do not assume a singleton marker. Validate each image's marker and
+       * try its exact Driver Binding handle until one installs GOP.
+       */
+      for (MarkerIndex = 0; MarkerIndex < MarkerCount; MarkerIndex++) {
+        Marker = NULL;
+        CandidateImageHandle = NULL;
+        GopStatus = gBS->OpenProtocol(MarkerHandles[MarkerIndex],
+                                      &(EFI_GUID)AMD_RX570_GOP_MARKER_GUID,
+                                      (VOID **)&Marker, ImageHandle, NULL,
+                                      EFI_OPEN_PROTOCOL_GET_PROTOCOL);
+        if (!EFI_ERROR(GopStatus) && Marker != NULL &&
+            Marker->Signature == AMD_RX570_GOP_MARKER_SIGNATURE &&
+            Marker->Binding != NULL &&
+            Marker->Binding->ImageHandle == MarkerHandles[MarkerIndex] &&
+            Marker->Binding->DriverBindingHandle == MarkerHandles[MarkerIndex]) {
+          CandidateImageHandle = Marker->Binding->ImageHandle;
+          Marker->Log = AmdRx570GopLogCallback;
+          Bar1LogPrint(L"RX 570 GOP candidate[%u] image=%p; callback installed.\\n",
+                       MarkerIndex, CandidateImageHandle);
+        } else {
+          Bar1LogPrint(L"RX 570 GOP candidate[%u] failed marker/binding validation.\\n",
+                       MarkerIndex);
+        }
+        if (Marker != NULL) {
+          gBS->CloseProtocol(MarkerHandles[MarkerIndex],
+                             &(EFI_GUID)AMD_RX570_GOP_MARKER_GUID,
+                             ImageHandle, NULL);
+        }
+        if (CandidateImageHandle == NULL) continue;
 
-      Gop = NULL;
-      GopStatus = gBS->OpenProtocol(Records[GpuIndex].Handle,
-                                    &gEfiGraphicsOutputProtocolGuid,
-                                    (VOID **)&Gop, ImageHandle, NULL,
-                                    EFI_OPEN_PROTOCOL_GET_PROTOCOL);
-      if (!EFI_ERROR(GopStatus) && Gop != NULL &&
-          Gop->Mode != NULL && Gop->Mode->Info != NULL) {
-        Bar1LogPrint(L"RX 570 GOP takeover PASS: mode=%u %ux%u framebuffer=0x%016Lx size=0x%Lx\\n",
-                     Gop->Mode->Mode,
-                     Gop->Mode->Info->HorizontalResolution,
-                     Gop->Mode->Info->VerticalResolution,
-                     Gop->Mode->FrameBufferBase,
-                     (UINT64)Gop->Mode->FrameBufferSize);
-        gBS->CloseProtocol(Records[GpuIndex].Handle,
-                           &gEfiGraphicsOutputProtocolGuid, ImageHandle, NULL);
-      } else {
-        Bar1LogStatus(L"RX 570 GOP takeover verification", GopStatus);
-        Status = EFI_ERROR(ConnectStatus) ? ConnectStatus : EFI_NOT_FOUND;
+        CandidateStatus = gBS->ConnectController(Records[GpuIndex].Handle,
+                                                  &CandidateImageHandle, NULL, FALSE);
+        Bar1LogPrint(L"RX 570 GOP candidate[%u] ConnectController status=%r\\n",
+                     MarkerIndex, CandidateStatus);
+
+        Gop = NULL;
+        GopStatus = gBS->OpenProtocol(Records[GpuIndex].Handle,
+                                      &gEfiGraphicsOutputProtocolGuid,
+                                      (VOID **)&Gop, ImageHandle, NULL,
+                                      EFI_OPEN_PROTOCOL_GET_PROTOCOL);
+        if (!EFI_ERROR(GopStatus) && Gop != NULL &&
+            Gop->Mode != NULL && Gop->Mode->Info != NULL) {
+          Bar1LogPrint(L"RX 570 GOP takeover PASS: candidate=%u mode=%u %ux%u framebuffer=0x%016Lx size=0x%Lx\\n",
+                       MarkerIndex, Gop->Mode->Mode,
+                       Gop->Mode->Info->HorizontalResolution,
+                       Gop->Mode->Info->VerticalResolution,
+                       Gop->Mode->FrameBufferBase,
+                       (UINT64)Gop->Mode->FrameBufferSize);
+          gBS->CloseProtocol(Records[GpuIndex].Handle,
+                             &gEfiGraphicsOutputProtocolGuid, ImageHandle, NULL);
+          GopInstalled = TRUE;
+          break;
+        }
+        Bar1LogStatus(L"RX 570 GOP candidate verification", GopStatus);
+      }
+      FreePool(MarkerHandles);
+      if (!GopInstalled) {
+        Bar1LogStatus(L"RX 570 GOP takeover failed; last candidate status",
+                      CandidateStatus);
+        Status = EFI_ERROR(CandidateStatus) ? CandidateStatus : EFI_NOT_FOUND;
         goto Exit;
       }
     }
