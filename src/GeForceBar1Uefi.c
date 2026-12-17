@@ -3,8 +3,8 @@
   AMD RX 570 UEFI application entry point for the Clover environment.
 
   The T7500 is a legacy-BIOS system. Clover supplies the UEFI application
-  environment. This application performs the PCI remap and then returns to
-  Clover so the operator can select the Linux boot entry for verification.
+  environment. This application performs the PCI remap, reruns the global
+  resource audit, and chainloads Windows Boot Manager only if the audit passes.
 **/
 #include <Uefi.h>
 #include <Library/UefiLib.h>
