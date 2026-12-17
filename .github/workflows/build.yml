@@ -118,9 +118,6 @@ jobs:
           cp src/AmdGop.h edk2/GeForceBar1Uefi/src/
           cp src/AmdVbe.c edk2/GeForceBar1Uefi/src/
           cp src/AmdVbe.h edk2/GeForceBar1Uefi/src/
-          mkdir -p edk2/AmdRx570GopDxe
-          cp AmdRx570GopDxe.inf edk2/AmdRx570GopDxe/
-          cp src/AmdRx570GopDxe.c edk2/AmdRx570GopDxe/
 
       - name: Register application in platform DSC
         working-directory: edk2
@@ -129,7 +126,6 @@ jobs:
 
           [Components.X64]
             GeForceBar1Uefi/GeForceBar1Uefi.inf
-            AmdRx570GopDxe/AmdRx570GopDxe.inf
           EOF
 
       - name: Build EDK II BaseTools and application
@@ -149,9 +145,6 @@ jobs:
             -p MdeModulePkg/MdeModulePkg.dsc \
             -m GeForceBar1Uefi/GeForceBar1Uefi.inf
 
-          build -a X64 -t GCC -b RELEASE \
-            -p MdeModulePkg/MdeModulePkg.dsc \
-            -m AmdRx570GopDxe/AmdRx570GopDxe.inf
 
       - name: Collect EFI application
         run: |
@@ -159,9 +152,6 @@ jobs:
           EFI_FILE="$(find edk2/Build -type f -name GeForceBar1Uefi.efi -print -quit)"
           test -n "$EFI_FILE"
           cp "$EFI_FILE" dist/GeForceBar1Uefi.efi
-          GOP_FILE="$(find edk2/Build -type f -name AmdRx570GopDxe.efi -print -quit)"
-          test -n "$GOP_FILE"
-          cp "$GOP_FILE" dist/AmdRx570GopDxe.efi
           sha256sum dist/*.efi | tee dist/SHA256SUMS
           file dist/*.efi
 
@@ -180,7 +170,6 @@ jobs:
           if [ -d edk2/.git ]; then
             git -C edk2 checkout -- MdeModulePkg/MdeModulePkg.dsc || true
             rm -rf edk2/GeForceBar1Uefi
-            rm -rf edk2/AmdRx570GopDxe
             rm -rf edk2/Build
           fi
 
