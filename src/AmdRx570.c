@@ -373,7 +373,6 @@ AuditHostRootBridgeWindow (
             if (Address->AddrTranslationOffset != 0) {
               Bar1LogPrint (L"RESOURCE AUDIT INCOMPLETE: root bridge reports nonzero MMIO translation 0x%016Lx for the target aperture; register addresses cannot safely be assumed identical.\n",
                             Address->AddrTranslationOffset);
-              FreePool(Resources);
               gBS->CloseProtocol (
                      RootHandles[Index],
                      &gEfiPciRootBridgeIoProtocolGuid,
@@ -394,7 +393,6 @@ AuditHostRootBridgeWindow (
       }
     }
 
-    FreePool(Resources);
     gBS->CloseProtocol (
            RootHandles[Index],
            &gEfiPciRootBridgeIoProtocolGuid,
