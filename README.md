@@ -32,6 +32,9 @@ The AMD path is intentionally separate from the NVIDIA Turing implementation:
 - Disables only GPU memory decoding, selects 4-GiB BAR0, assigns BAR0/BAR2,
   programs only 00:07.0's 64-bit prefetchable window, verifies readback,
   then restores the original GPU command register.
+- After the hardware writes and register readback, reruns the global PCI/root-bridge/UEFI-memory-map audit. The post-audit also verifies the live RX 570 BAR0/BAR2 and ReBAR registers directly (rather than relying on the PCI driver's cached BAR map) and checks the historically reported Windows ranges `0xDBF00000–0xDEFFFFFF` and `0xDF000000–0xDFFFFFFF`.
+- Includes a guarded repair for the exact Root Port 7 non-prefetchable window `0xDFD00000–0xDFFFFFFF`: it is moved to Linux's `0xF7C00000–0xF7DFFFFF` only when the host root bridge covers that range, all downstream non-prefetchable BARs fit, and no unrelated PCI BAR/bridge or non-MMIO UEFI memory descriptor occupies it. The original register value is restored on rollback. Other low-memory conflicts are reported and prevent Windows chainloading rather than being blindly reassigned.
+- On a successful post-audit, chainloads the active `Windows Boot Manager` BootOrder entry. If no usable NVRAM entry exists, it searches available EFI filesystems for `\\EFI\\Microsoft\\Boot\\bootmgfw.efi`. It does not alter BootOrder or BootNext.
 - Attempts register rollback on any transaction failure. Logging switches to
   file-only before moving BAR0 because the active GOP framebuffer is backed
   by that BAR.
@@ -41,9 +44,7 @@ The AMD path is intentionally separate from the NVIDIA Turing implementation:
 This is an experimental firmware-level remap, not a guarantee that Clover's
 root-bridge resource view or Windows ACPI _CRS descriptions agree with the
 new aperture. The EFI memory-map collision check does not reserve a host-bridge
-MMIO aperture. If Windows does not enumerate the card or reports a resource
-conflict, capture bar1-log.txt and return to the ACPI/root-bridge resource
-handoff. Do not treat a successful PCI config readback as proof that Windows
+MMIO aperture. If the post-audit reports a remaining Windows-range or host-bridge conflict, Windows is deliberately not chainloaded. The EFI app cannot rewrite a completed host-bridge allocation phase; unresolved root-bridge aperture conflicts require an earlier firmware resource handoff. Do not treat a successful PCI config readback as proof that Windows accepted the new resource map. Do not treat a successful PCI config readback as proof that Windows
 accepted the new resource map.
 
 ## GOP status and next implementation step
