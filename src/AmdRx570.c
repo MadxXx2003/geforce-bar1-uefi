@@ -250,7 +250,10 @@ STATIC
 EFI_STATUS
 AuditHostRootBridgeWindow (
   IN EFI_HANDLE ImageHandle,
-  IN AMD_PCI_RECORD *TargetBridge
+  IN AMD_PCI_RECORD *TargetBridge,
+  OUT BOOLEAN *TargetWindowCovered,
+  OUT UINT64 *TargetWindowBase,
+  OUT UINT64 *TargetWindowEnd
   )
 {
   EFI_STATUS Status;
@@ -281,6 +284,14 @@ AuditHostRootBridgeWindow (
   TargetCovered = FALSE;
   Conflict = FALSE;
   AuditIncomplete = FALSE;
+  if (TargetWindowCovered == NULL ||
+      TargetWindowBase == NULL ||
+      TargetWindowEnd == NULL) {
+    return EFI_INVALID_PARAMETER;
+  }
+  *TargetWindowCovered = FALSE;
+  *TargetWindowBase = 0;
+  *TargetWindowEnd = 0;
   TargetEnd = AMD_TARGET_APERTURE_END;
   TargetLength = TargetEnd - AMD_TARGET_BAR0_BASE + 1;
 
@@ -400,8 +411,10 @@ AuditHostRootBridgeWindow (
                 if (DescriptorBase <= AMD_TARGET_BAR0_BASE &&
                     DescriptorEnd >= TargetEnd &&
                     Address->AddrLen >= TargetLength &&
-                    Address->AddrTranslationOffset == 0) {
-                  TargetCovered = TRUE;
+                    TargetCovered = TRUE;
+                  *TargetWindowCovered = TRUE;
+                  *TargetWindowBase = DescriptorBase;
+                  *TargetWindowEnd = DescriptorEnd;
                 }
               } else {
                 Bar1LogPrint (
@@ -496,8 +509,11 @@ AuditTargetApertureConflicts (
   UINT64 TargetLength;
   UINT64 DescBase;
   UINT64 DescLength;
+  UINT64 TargetRootWindowBase;
+  UINT64 TargetRootWindowEnd;
   BOOLEAN Conflict;
   BOOLEAN AuditIncomplete;
+  BOOLEAN TargetRootWindowCovered;
   BOOLEAN Is64Bit;
   UINT8 BaseType;
   UINT8 LimitType;
@@ -506,9 +522,15 @@ AuditTargetApertureConflicts (
   AuditIncomplete = FALSE;
   TargetLength = AMD_TARGET_APERTURE_END - AMD_TARGET_BAR0_BASE + 1;
 
+  TargetRootWindowCovered = FALSE;
+  TargetRootWindowBase = 0;
+  TargetRootWindowEnd = 0;
   Status = AuditHostRootBridgeWindow (
              ImageHandle,
-             &Records[TargetBridgeIndex]
+             &Records[TargetBridgeIndex],
+             &TargetRootWindowCovered,
+             &TargetRootWindowBase,
+             &TargetRootWindowEnd
              );
   if (Status == EFI_ACCESS_DENIED) {
     Conflict = TRUE;
@@ -804,6 +826,20 @@ AuditTargetApertureConflicts (
 
     DescBase = Desc->PhysicalStart;
     DescLength = (UINT64)Desc->NumberOfPages * EFI_PAGE_SIZE;
+
+    //
+    // A UEFI MMIO descriptor that exactly contains the already-allocated
+    // target root-bridge window is the parent aperture reservation itself,
+    // not a competing endpoint allocation. Other overlapping MMIO descriptors
+    // remain blockers and are reported.
+    //
+    if (Desc->Type == EfiMemoryMappedIO &&
+        TargetRootWindowCovered &&
+        DescBase <= TargetRootWindowBase &&
+        DescBase + DescLength - 1 >= TargetRootWindowEnd) {
+      continue;
+    }
+
     if (RangesOverlap (
           DescBase,
           DescLength,
