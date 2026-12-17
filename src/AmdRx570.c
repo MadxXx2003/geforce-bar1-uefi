@@ -266,7 +266,6 @@ EFI_STATUS
 AuditTargetApertureConflicts (
   IN AMD_PCI_RECORD *Records,
   IN UINTN Count,
-  IN UINTN GpuIndex,
   IN UINTN TargetBridgeIndex
   )
 {
@@ -752,7 +751,7 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
       goto Exit;
     }
 
-    Status = AuditTargetApertureConflicts(Records, Count, GpuIndex, BridgeIndex);
+    Status = AuditTargetApertureConflicts(Records, Count, BridgeIndex);
     if (EFI_ERROR(Status)) {
       Bar1LogPrint(L"ABORT: global resource-conflict audit did not pass; no PCI writes performed.\n");
       goto Exit;
