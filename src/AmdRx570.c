@@ -455,19 +455,23 @@ AuditTargetApertureConflicts (
   UINT64 DescBase;
   UINT64 DescLength;
   BOOLEAN Conflict;
+  BOOLEAN AuditIncomplete;
   BOOLEAN Is64Bit;
   UINT8 BaseType;
   UINT8 LimitType;
 
   Conflict = FALSE;
+  AuditIncomplete = FALSE;
   TargetLength = AMD_TARGET_APERTURE_END - AMD_TARGET_BAR0_BASE + 1;
 
   Status = AuditHostRootBridgeWindow (
              ImageHandle,
              &Records[TargetBridgeIndex]
              );
-  if (EFI_ERROR(Status)) {
-    return Status;
+  if (Status == EFI_ACCESS_DENIED) {
+    Conflict = TRUE;
+  } else if (EFI_ERROR(Status)) {
+    AuditIncomplete = TRUE;
   }
 
   //
@@ -506,7 +510,8 @@ AuditTargetApertureConflicts (
           Records[Index].Device,
           Records[Index].Function
           );
-        return EFI_NOT_READY;
+        AuditIncomplete = TRUE;
+        continue;
       }
 
       if ((RawBar & 1U) == 0 &&
@@ -538,7 +543,7 @@ AuditTargetApertureConflicts (
             Records[Index].Function,
             RawBar
             );
-          return EFI_NOT_READY;
+          AuditIncomplete = TRUE;
         }
         continue;
       }
@@ -553,13 +558,26 @@ AuditTargetApertureConflicts (
           Records[Index].Function,
           Status
           );
-        return EFI_NOT_READY;
+        AuditIncomplete = TRUE;
+        if (Resources != NULL) {
+          FreePool(Resources);
+        }
+        continue;
       }
 
       Address = (EFI_ACPI_ADDRESS_SPACE_DESCRIPTOR *)Resources;
-      if (Address->Desc == ACPI_ADDRESS_SPACE_DESCRIPTOR &&
-          Address->Len >= sizeof(EFI_ACPI_ADDRESS_SPACE_DESCRIPTOR) - 3 &&
-          Address->ResType == ACPI_ADDRESS_SPACE_TYPE_MEM) {
+      if (Address->Desc != ACPI_ADDRESS_SPACE_DESCRIPTOR ||
+          Address->Len < sizeof(EFI_ACPI_ADDRESS_SPACE_DESCRIPTOR) - 3) {
+        Bar1LogPrint (
+          L"RESOURCE AUDIT INCOMPLETE: malformed BAR resource descriptor at %04x:%02x:%02x.%x BAR%u; refusing transaction.\n",
+          Records[Index].Segment,
+          Records[Index].Bus,
+          Records[Index].Device,
+          Records[Index].Function,
+          Bar
+          );
+        AuditIncomplete = TRUE;
+      } else if (Address->ResType == ACPI_ADDRESS_SPACE_TYPE_MEM) {
         BarBase = Address->AddrRangeMin;
         BarLength = Address->AddrLen;
         if (RangesOverlap (
@@ -603,6 +621,14 @@ AuditTargetApertureConflicts (
     }
 
     if (EFI_ERROR(Read32(Records[Index].PciIo, 0x20, &Window))) {
+      Bar1LogPrint (
+        L"RESOURCE AUDIT INCOMPLETE: cannot read memory window at %04x:%02x:%02x.%x.\n",
+        Records[Index].Segment,
+        Records[Index].Bus,
+        Records[Index].Device,
+        Records[Index].Function
+        );
+      AuditIncomplete = TRUE;
       continue;
     }
 
@@ -628,6 +654,14 @@ AuditTargetApertureConflicts (
     }
 
     if (EFI_ERROR(Read32(Records[Index].PciIo, 0x24, &Window))) {
+      Bar1LogPrint (
+        L"RESOURCE AUDIT INCOMPLETE: cannot read prefetch window at %04x:%02x:%02x.%x.\n",
+        Records[Index].Segment,
+        Records[Index].Bus,
+        Records[Index].Device,
+        Records[Index].Function
+        );
+      AuditIncomplete = TRUE;
       continue;
     }
 
@@ -651,7 +685,8 @@ AuditTargetApertureConflicts (
           Records[Index].Device,
           Records[Index].Function
           );
-        return EFI_NOT_READY;
+        AuditIncomplete = TRUE;
+        continue;
       }
 
       WindowBase |= ((UINT64)UpperBase << 32);
@@ -738,12 +773,17 @@ AuditTargetApertureConflicts (
 
   gBS->FreePool(Map);
 
+  if (AuditIncomplete) {
+    Bar1LogPrint (L"RESOURCE AUDIT INCOMPLETE: at least one resource could not be inspected; no PCI writes performed.\n");
+    return EFI_NOT_READY;
+  }
+
   if (Conflict) {
     Bar1LogPrint (L"RESOURCE AUDIT FAILED: one or more existing allocations block the RX 570 aperture; no PCI writes performed.\n");
     return EFI_ACCESS_DENIED;
   }
 
-  Bar1LogPrint (L"RESOURCE AUDIT PASS: no PCI BAR, sibling bridge window, or blocking UEFI memory descriptor overlaps the complete 64-bit target aperture.\n");
+  Bar1LogPrint (L"RESOURCE AUDIT PASS: no PCI BAR, sibling bridge window, host root-bridge aperture, or blocking UEFI memory descriptor overlaps the complete 64-bit target aperture.\n");
   return EFI_SUCCESS;
 }
 
