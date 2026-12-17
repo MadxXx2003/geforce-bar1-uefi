@@ -43,22 +43,30 @@ conflict, capture bar1-log.txt and return to the ACPI/root-bridge resource
 handoff. Do not treat a successful PCI config readback as proof that Windows
 accepted the new resource map.
 
-## GOP status and next implementation step
+## GOP driver status — paused
 
-The current build still reconnects the Clover legacy-BIOS video driver after the BAR move. A successful ConnectController() or the existence of a GOP protocol does not prove that it exposes a usable RX 570 linear framebuffer; the observed 640x480 PixelBltOnly fallback is not a GPU-backed GOP. PCI remap success and display/GOP success are therefore reported separately.
+The experimental AmdRx570GopDxe.efi driver is retained in the source tree
+for future work, but it is NOT part of the current test workflow and must
+not be loaded by Clover. The remap application no longer searches for the
+driver, disconnects any graphics controller, calls ConnectController(), or
+attempts GOP takeover. It also skips the VBE / INT 10h diagnostic probe.
 
-A first project-owned component now probes the RX 570 legacy INT 10h/VBE interface using EDK II BaseLib's x64 16-bit thunk. It enumerates VBE modes read-only and logs linear-framebuffer candidates, translating the VBE-reported 32-bit framebuffer address only when it falls inside the captured original BAR0 aperture. It does not set a mode or publish GOP yet. The next stage is to request a selected LFB mode and validate the actual framebuffer before installing our own GOP. Until that exists and passes validation, the current GOP must be treated as fallback-only.
+Keep Clover's existing graphics driver and console ownership unchanged. The
+current test build is intended only to perform the narrow RX 570 / upstream
+bridge PCI transaction and return to Clover. Windows ACPI resource validation
+takes priority; GOP work will resume only after that path is verified.
 
 ## Build
 
 Push to this branch and run **Actions → Build Clover AMD RX 570 UEFI application**.
-The workflow builds `GeForceBar1Uefi.efi` with EDK II and publishes it as an
-Actions artifact.
+The workflow builds both `GeForceBar1Uefi.efi` and
+`AmdRx570GopDxe.efi` with EDK II and publishes them together as an Actions
+artifact.
 
 ## Test
 
 1. Download the Actions artifact.
-2. Place `GeForceBar1Uefi.efi` on a FAT32 volume visible to Clover.
+2. Place both EFI files in locations visible to Clover; enable the GOP driver as described above.
 3. Launch it from Clover's UEFI Shell or Clover's application/file browser.
 4. Save the complete preflight output and log.
 

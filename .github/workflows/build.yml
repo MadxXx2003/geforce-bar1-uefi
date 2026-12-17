@@ -4,7 +4,7 @@ name: Build Clover AMD RX 570 UEFI application
 on:
   workflow_dispatch:
   pull_request:
-    branches: [ main, amd-rx570-t7500 ]
+    branches: [ main, amd-rx570-t7500, amd-rx570-gop-driver ]
     paths:
       - 'src/**'
       - '*.inf'
@@ -113,7 +113,6 @@ jobs:
           cp src/GeForceBar1Uefi.c edk2/GeForceBar1Uefi/src/
           cp src/Bar1Log.c edk2/GeForceBar1Uefi/src/
           cp src/Bar1Log.h edk2/GeForceBar1Uefi/src/
-          cp src/WindowsBoot.c edk2/GeForceBar1Uefi/src/
           cp src/AmdRx570.c edk2/GeForceBar1Uefi/src/
           cp src/AmdGop.c edk2/GeForceBar1Uefi/src/
           cp src/AmdGop.h edk2/GeForceBar1Uefi/src/
@@ -146,14 +145,15 @@ jobs:
             -p MdeModulePkg/MdeModulePkg.dsc \
             -m GeForceBar1Uefi/GeForceBar1Uefi.inf
 
+
       - name: Collect EFI application
         run: |
           mkdir -p dist
           EFI_FILE="$(find edk2/Build -type f -name GeForceBar1Uefi.efi -print -quit)"
           test -n "$EFI_FILE"
           cp "$EFI_FILE" dist/GeForceBar1Uefi.efi
-          sha256sum dist/GeForceBar1Uefi.efi | tee dist/SHA256SUMS
-          file dist/GeForceBar1Uefi.efi
+          sha256sum dist/*.efi | tee dist/SHA256SUMS
+          file dist/*.efi
 
       - name: Upload EFI scanner
         uses: actions/upload-artifact@v4

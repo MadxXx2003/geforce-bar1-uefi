@@ -16,7 +16,6 @@
 #include <Library/UefiBootServicesTableLib.h>
 #include <Library/BaseMemoryLib.h>
 #include "Bar1Log.h"
-#include "AmdVbe.h"
 #include <Library/UefiLib.h>
 #include <Library/MemoryAllocationLib.h>
 
@@ -274,7 +273,6 @@ EFI_STATUS
 RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
 {
   EFI_STATUS Status;
-  EFI_STATUS VbeStatus;
   EFI_HANDLE *Handles;
   UINTN Count;
   UINTN I;
@@ -501,15 +499,7 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
       goto Exit;
     }
 
-    // Query VBE while Clover's original GOP and the RX 570's original BAR
-    // mapping are still intact. This probe is read-only and translates the
-    // reported LFB address to the planned BAR0 location for future GOP work.
-    // The existing Clover GOP remains connected throughout this transaction.
-    VbeStatus = ProbeAmdVbeModes(0x00000000E0000000ULL,
-                                 0x0000000010000000ULL,
-                                 AMD_TARGET_BAR0_BASE,
-                                 AMD_TARGET_BAR0_SIZE);
-    Bar1LogStatus(L"AMD VBE LFB discovery (pre-remap, diagnostic only)", VbeStatus);
+    Bar1LogEvent(L"VBE/GOP diagnostics skipped for Windows resource testing");
 
     Bar1LogPrint(L"TRANSACTION SNAPSHOT: GPU command=%04x bridge command=%04x ReBAR ctrl=%08x\n",
           (UINT16)GpuCmdStatus, (UINT16)BridgeCmdStatus, OldRebarCtrl);
@@ -519,10 +509,11 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
           AMD_TARGET_BAR0_BASE, AMD_TARGET_BAR2_BASE, AMD_TARGET_PREF_LOW,
           AMD_TARGET_PREF_BASE_HI, AMD_TARGET_PREF_LIMIT_HI);
 
-    // Keep Clover's GOP driver connected; do not Stop(), reconnect, or
-    // validate it during this PCI experiment. Its framebuffer may become
-    // stale when BAR0 moves, so suppress console writes after this point.
-    Bar1LogEvent(L"Clover GOP left connected; console output suppressed before BAR relocation");
+    // Suppress console writes before moving BAR0. After the PCI transaction,
+    // DisconnectController() is applied only to the RX 570 PCI function so
+    // any Clover graphics driver managing that function is stopped before
+    // our dedicated GOP driver is connected. No other device is disconnected.
+    Bar1LogEvent(L"Console output suppressed before RX 570 BAR relocation");
     Bar1LogDisableConsole();
 
     // Disable only the RX 570's memory decoding. Preserve I/O decode and
@@ -612,8 +603,13 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
       TxStatus = EFI_DEVICE_ERROR; goto Rollback;
     }
 
-    Bar1LogPrint(L"PCI TRANSACTION PASS: RX 570 BAR0=4GiB at 0x%016Lx, BAR2 at 0x%016Lx; PCI register readback passed. GOP usability is a separate, unverified result.\n",
+    Bar1LogPrint(L"PCI TRANSACTION PASS: RX 570 BAR0=4GiB at 0x%016Lx, BAR2 at 0x%016Lx; PCI register readback passed.\n",
           AMD_TARGET_BAR0_BASE, AMD_TARGET_BAR2_BASE);
+
+    // GOP takeover is intentionally disabled. Leave Clover's existing
+    // graphics driver and console ownership untouched; return to Clover
+    // after the PCI transaction so Windows/ACPI resource testing can proceed.
+    Bar1LogEvent(L"RX 570 GOP takeover disabled; leaving Clover graphics ownership unchanged");
     Bar1LogPrint(L"WARNING: Clover/Windows ACPI resource descriptions have not been rewritten; validate Windows enumeration before normal use.\n");
     Status = EFI_SUCCESS;
     goto Exit;
