@@ -411,7 +411,8 @@ AuditHostRootBridgeWindow (
                 if (DescriptorBase <= AMD_TARGET_BAR0_BASE &&
                     DescriptorEnd >= TargetEnd &&
                     Address->AddrLen >= TargetLength &&
-                    TargetCovered = TRUE;
+                    Address->AddrTranslationOffset == 0) {
+                  TargetCovered = TRUE;
                   *TargetWindowCovered = TRUE;
                   *TargetWindowBase = DescriptorBase;
                   *TargetWindowEnd = DescriptorEnd;
@@ -828,7 +829,7 @@ AuditTargetApertureConflicts (
     DescLength = (UINT64)Desc->NumberOfPages * EFI_PAGE_SIZE;
 
     //
-    // A UEFI MMIO descriptor that exactly contains the already-allocated
+    // A UEFI MMIO descriptor that fully contains the already-allocated
     // target root-bridge window is the parent aperture reservation itself,
     // not a competing endpoint allocation. Other overlapping MMIO descriptors
     // remain blockers and are reported.
