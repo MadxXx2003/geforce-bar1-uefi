@@ -385,7 +385,17 @@ GopBlt(EFI_GRAPHICS_OUTPUT_PROTOCOL *This,
        Operation == EfiBltVideoFill) && BltBuffer == NULL)
     return EFI_INVALID_PARAMETER;
   if (Delta == 0) Delta = Width * sizeof(*BltBuffer);
-  if ((Delta & 3) != 0 || Delta < Width * sizeof(*BltBuffer))
+  if ((Delta & 3) != 0)
+    return EFI_INVALID_PARAMETER;
+  if (Operation == EfiBltVideoToBltBuffer &&
+      (DestinationX > (MAX_UINTN / 4) ||
+       Delta < (DestinationX + Width) * sizeof(*BltBuffer)))
+    return EFI_INVALID_PARAMETER;
+  if (Operation == EfiBltBufferToVideo &&
+      (SourceX > (MAX_UINTN / 4) ||
+       Delta < (SourceX + Width) * sizeof(*BltBuffer)))
+    return EFI_INVALID_PARAMETER;
+  if (Operation == EfiBltVideoFill && Delta < Width * sizeof(*BltBuffer))
     return EFI_INVALID_PARAMETER;
 
   if (Operation == EfiBltVideoToBltBuffer) {
@@ -476,7 +486,7 @@ DriverStart(EFI_DRIVER_BINDING_PROTOCOL *This, EFI_HANDLE Controller,
   EFI_STATUS Status;
   EFI_PCI_IO_PROTOCOL *Pci;
   RX_GOP_PRIVATE *P;
-  UINT32 Command;
+  UINT32 Command = 0;
   Status = gBS->OpenProtocol(Controller, &gEfiPciIoProtocolGuid, (VOID **)&Pci,
                              This->DriverBindingHandle, Controller,
                              EFI_OPEN_PROTOCOL_GET_PROTOCOL);
