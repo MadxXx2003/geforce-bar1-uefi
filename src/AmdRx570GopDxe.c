@@ -10,6 +10,7 @@
 #include <Uefi.h>
 #include <Base.h>
 #include <Protocol/PciIo.h>
+#include <Protocol/DevicePath.h>
 #include <Protocol/GraphicsOutput.h>
 #include <Protocol/DriverBinding.h>
 #include <Library/BaseLib.h>
@@ -454,12 +455,20 @@ DriverSupported(EFI_DRIVER_BINDING_PROTOCOL *This, EFI_HANDLE Controller,
 {
   EFI_STATUS Status;
   EFI_PCI_IO_PROTOCOL *Pci;
+  EFI_DEVICE_PATH_PROTOCOL *DevicePath;
   UINTN Seg, Bus, Dev, Func;
   UINT32 Id, BarLo, BarHi;
+
+  Status = gBS->OpenProtocol(Controller, &gEfiDevicePathProtocolGuid,
+                             (VOID **)&DevicePath, This->DriverBindingHandle,
+                             Controller, EFI_OPEN_PROTOCOL_BY_DRIVER);
+  if (EFI_ERROR(Status)) return Status;
+
   Status = gBS->OpenProtocol(Controller, &gEfiPciIoProtocolGuid, (VOID **)&Pci,
                              This->DriverBindingHandle, Controller,
                              EFI_OPEN_PROTOCOL_GET_PROTOCOL);
-  if (EFI_ERROR(Status)) return Status;
+  if (EFI_ERROR(Status)) goto Done;
+
   Status = Pci->GetLocation(Pci, &Seg, &Bus, &Dev, &Func);
   if (!EFI_ERROR(Status) && (Seg != 0 || Bus != RX_BUS || Dev != RX_DEV || Func != RX_FUNC))
     Status = EFI_UNSUPPORTED;
@@ -474,7 +483,11 @@ DriverSupported(EFI_DRIVER_BINDING_PROTOCOL *This, EFI_HANDLE Controller,
   if (!EFI_ERROR(Status) &&
       ((((UINT64)BarHi << 32) | (BarLo & 0xFFFFFFF0U)) != RX_BAR0_BASE))
     Status = EFI_UNSUPPORTED;
+
   gBS->CloseProtocol(Controller, &gEfiPciIoProtocolGuid,
+                     This->DriverBindingHandle, Controller);
+Done:
+  gBS->CloseProtocol(Controller, &gEfiDevicePathProtocolGuid,
                      This->DriverBindingHandle, Controller);
   return Status;
 }
@@ -485,19 +498,28 @@ DriverStart(EFI_DRIVER_BINDING_PROTOCOL *This, EFI_HANDLE Controller,
 {
   EFI_STATUS Status;
   EFI_PCI_IO_PROTOCOL *Pci;
+  EFI_DEVICE_PATH_PROTOCOL *DevicePath;
   RX_GOP_PRIVATE *P;
   UINT32 Command = 0;
+
+  Status = gBS->OpenProtocol(Controller, &gEfiDevicePathProtocolGuid,
+                             (VOID **)&DevicePath, This->DriverBindingHandle,
+                             Controller, EFI_OPEN_PROTOCOL_BY_DRIVER);
+  if (EFI_ERROR(Status)) return Status;
+
   Status = gBS->OpenProtocol(Controller, &gEfiPciIoProtocolGuid, (VOID **)&Pci,
                              This->DriverBindingHandle, Controller,
                              EFI_OPEN_PROTOCOL_GET_PROTOCOL);
-  if (EFI_ERROR(Status)) return Status;
+  if (EFI_ERROR(Status)) goto FailDevicePath;
+
   Status = Pci->Pci.Read(Pci, EfiPciIoWidthUint16, 0x04, 1, &Command);
   if (EFI_ERROR(Status) || (Command & 0x0002) == 0) {
     Status = EFI_NOT_READY;
-    goto Fail;
+    goto FailPciIo;
   }
+
   P = AllocateZeroPool(sizeof(*P));
-  if (P == NULL) { Status = EFI_OUT_OF_RESOURCES; goto Fail; }
+  if (P == NULL) { Status = EFI_OUT_OF_RESOURCES; goto FailPciIo; }
   P->Signature = GOP_SIGNATURE;
   P->Controller = Controller;
   P->PciIo = Pci;
@@ -516,13 +538,17 @@ DriverStart(EFI_DRIVER_BINDING_PROTOCOL *This, EFI_HANDLE Controller,
   Status = gBS->InstallProtocolInterface(&Controller, &gEfiGraphicsOutputProtocolGuid,
                                          EFI_NATIVE_INTERFACE, &P->Gop);
   if (EFI_ERROR(Status)) goto FreePrivate;
-  /* Keep the shared GET_PROTOCOL open while GOP callbacks use PciIo. */
+
+  /* Hold DevicePath BY_DRIVER and PciIo GET_PROTOCOL for the callback lifetime. */
   return EFI_SUCCESS;
 
 FreePrivate:
   FreePool(P);
-Fail:
+FailPciIo:
   gBS->CloseProtocol(Controller, &gEfiPciIoProtocolGuid,
+                     This->DriverBindingHandle, Controller);
+FailDevicePath:
+  gBS->CloseProtocol(Controller, &gEfiDevicePathProtocolGuid,
                      This->DriverBindingHandle, Controller);
   return Status;
 }
@@ -544,7 +570,10 @@ DriverStop(EFI_DRIVER_BINDING_PROTOCOL *This, EFI_HANDLE Controller,
   Status = gBS->UninstallProtocolInterface(Controller, &gEfiGraphicsOutputProtocolGuid, Gop);
   if (EFI_ERROR(Status)) return Status;
   FreePool(P);
-  return gBS->CloseProtocol(Controller, &gEfiPciIoProtocolGuid,
+  Status = gBS->CloseProtocol(Controller, &gEfiPciIoProtocolGuid,
+                              This->DriverBindingHandle, Controller);
+  if (EFI_ERROR(Status)) return Status;
+  return gBS->CloseProtocol(Controller, &gEfiDevicePathProtocolGuid,
                             This->DriverBindingHandle, Controller);
 }
 
