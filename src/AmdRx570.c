@@ -47,10 +47,6 @@
 typedef struct {
   EFI_HANDLE Handle;
   EFI_PCI_IO_PROTOCOL *PciIo;
-  UINTN Segment;
-  UINTN Bus;
-  UINTN Device;
-  UINTN Function;
   UINT32 VendorDevice;
   UINT8 HeaderType;
 } AMD_PCI_RECORD;
@@ -298,7 +294,6 @@ AuditTargetApertureConflicts (
   UINT32 UpperLimit;
   UINT64 WindowBase;
   UINT64 WindowLimit;
-  UINT64 WindowLength;
   UINT64 TargetLength;
   UINT64 DescBase;
   UINT64 DescLength;
