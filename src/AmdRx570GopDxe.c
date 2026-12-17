@@ -10,7 +10,6 @@
 #include <Uefi.h>
 #include <Base.h>
 #include <Protocol/PciIo.h>
-#include <Protocol/DevicePath.h>
 #include <Protocol/GraphicsOutput.h>
 #include <Protocol/DriverBinding.h>
 #include <Library/BaseLib.h>
@@ -455,19 +454,18 @@ DriverSupported(EFI_DRIVER_BINDING_PROTOCOL *This, EFI_HANDLE Controller,
 {
   EFI_STATUS Status;
   EFI_PCI_IO_PROTOCOL *Pci;
-  EFI_DEVICE_PATH_PROTOCOL *DevicePath;
   UINTN Seg, Bus, Dev, Func;
   UINT32 Id, BarLo, BarHi;
 
-  Status = gBS->OpenProtocol(Controller, &gEfiDevicePathProtocolGuid,
-                             (VOID **)&DevicePath, This->DriverBindingHandle,
-                             Controller, EFI_OPEN_PROTOCOL_BY_DRIVER);
-  if (EFI_ERROR(Status)) return Status;
-
+  /*
+   * Do not claim DevicePath BY_DRIVER here. This driver does not consume
+   * DevicePath, and Clover's existing graphics stack may already own it.
+   * The PCI I/O protocol is only sampled with GET_PROTOCOL in Supported().
+   */
   Status = gBS->OpenProtocol(Controller, &gEfiPciIoProtocolGuid, (VOID **)&Pci,
                              This->DriverBindingHandle, Controller,
                              EFI_OPEN_PROTOCOL_GET_PROTOCOL);
-  if (EFI_ERROR(Status)) goto Done;
+  if (EFI_ERROR(Status)) return Status;
 
   Status = Pci->GetLocation(Pci, &Seg, &Bus, &Dev, &Func);
   if (!EFI_ERROR(Status) && (Seg != 0 || Bus != RX_BUS || Dev != RX_DEV || Func != RX_FUNC))
@@ -486,9 +484,6 @@ DriverSupported(EFI_DRIVER_BINDING_PROTOCOL *This, EFI_HANDLE Controller,
 
   gBS->CloseProtocol(Controller, &gEfiPciIoProtocolGuid,
                      This->DriverBindingHandle, Controller);
-Done:
-  gBS->CloseProtocol(Controller, &gEfiDevicePathProtocolGuid,
-                     This->DriverBindingHandle, Controller);
   return Status;
 }
 
@@ -498,19 +493,17 @@ DriverStart(EFI_DRIVER_BINDING_PROTOCOL *This, EFI_HANDLE Controller,
 {
   EFI_STATUS Status;
   EFI_PCI_IO_PROTOCOL *Pci;
-  EFI_DEVICE_PATH_PROTOCOL *DevicePath;
   RX_GOP_PRIVATE *P;
   UINT32 Command = 0;
 
-  Status = gBS->OpenProtocol(Controller, &gEfiDevicePathProtocolGuid,
-                             (VOID **)&DevicePath, This->DriverBindingHandle,
-                             Controller, EFI_OPEN_PROTOCOL_BY_DRIVER);
-  if (EFI_ERROR(Status)) return Status;
-
+  /*
+   * GET_PROTOCOL is intentional: do not evict or contend with Clover's
+   * PCI I/O driver merely to expose this independent GOP implementation.
+   */
   Status = gBS->OpenProtocol(Controller, &gEfiPciIoProtocolGuid, (VOID **)&Pci,
                              This->DriverBindingHandle, Controller,
                              EFI_OPEN_PROTOCOL_GET_PROTOCOL);
-  if (EFI_ERROR(Status)) goto FailDevicePath;
+  if (EFI_ERROR(Status)) return Status;
 
   Status = Pci->Pci.Read(Pci, EfiPciIoWidthUint16, 0x04, 1, &Command);
   if (EFI_ERROR(Status) || (Command & 0x0002) == 0) {
@@ -539,16 +532,13 @@ DriverStart(EFI_DRIVER_BINDING_PROTOCOL *This, EFI_HANDLE Controller,
                                          EFI_NATIVE_INTERFACE, &P->Gop);
   if (EFI_ERROR(Status)) goto FreePrivate;
 
-  /* Hold DevicePath BY_DRIVER and PciIo GET_PROTOCOL for the callback lifetime. */
+  /* Hold only a non-exclusive PCI I/O GET_PROTOCOL reference. */
   return EFI_SUCCESS;
 
 FreePrivate:
   FreePool(P);
 FailPciIo:
   gBS->CloseProtocol(Controller, &gEfiPciIoProtocolGuid,
-                     This->DriverBindingHandle, Controller);
-FailDevicePath:
-  gBS->CloseProtocol(Controller, &gEfiDevicePathProtocolGuid,
                      This->DriverBindingHandle, Controller);
   return Status;
 }
@@ -570,10 +560,7 @@ DriverStop(EFI_DRIVER_BINDING_PROTOCOL *This, EFI_HANDLE Controller,
   Status = gBS->UninstallProtocolInterface(Controller, &gEfiGraphicsOutputProtocolGuid, Gop);
   if (EFI_ERROR(Status)) return Status;
   FreePool(P);
-  Status = gBS->CloseProtocol(Controller, &gEfiPciIoProtocolGuid,
-                              This->DriverBindingHandle, Controller);
-  if (EFI_ERROR(Status)) return Status;
-  return gBS->CloseProtocol(Controller, &gEfiDevicePathProtocolGuid,
+  return gBS->CloseProtocol(Controller, &gEfiPciIoProtocolGuid,
                             This->DriverBindingHandle, Controller);
 }
 
