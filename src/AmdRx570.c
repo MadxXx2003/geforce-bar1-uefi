@@ -273,7 +273,6 @@ EFI_STATUS
 RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
 {
   EFI_STATUS Status;
-  EFI_STATUS VbeStatus;
   EFI_HANDLE *Handles;
   UINTN Count;
   UINTN I;
