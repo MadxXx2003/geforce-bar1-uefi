@@ -75,6 +75,7 @@ typedef struct {
   UINT32 Height;
   UINT64 FrameBuffer;
   UINT64 FrameBufferSize;
+  UINT64 BarOffset;
   EFI_GRAPHICS_OUTPUT_MODE_INFORMATION Info;
 } RX_GOP_MODE;
 
@@ -250,11 +251,18 @@ BuildModes(RX_GOP_PRIVATE *Private)
         FbSize > RX_BAR0_BASE + RX_BAR0_SIZE - Fb)
       continue;
 
-    /* GOP's standard 32-bit pixel layout is B,G,R,reserved. */
-    if (Mi.LinRedMaskSize != 8 || Mi.LinRedFieldPosition != 16 ||
-        Mi.LinGreenMaskSize != 8 || Mi.LinGreenFieldPosition != 8 ||
-        Mi.LinBlueMaskSize != 8 || Mi.LinBlueFieldPosition != 0)
-      continue;
+    /* Prefer VBE 3.0 linear masks; fall back to the legacy masks if absent. */
+    {
+      UINT8 RSize = Mi.LinRedMaskSize ? Mi.LinRedMaskSize : Mi.RedMaskSize;
+      UINT8 RPos  = Mi.LinRedMaskSize ? Mi.LinRedFieldPosition : Mi.RedFieldPosition;
+      UINT8 GSize = Mi.LinGreenMaskSize ? Mi.LinGreenMaskSize : Mi.GreenMaskSize;
+      UINT8 GPos  = Mi.LinGreenMaskSize ? Mi.LinGreenFieldPosition : Mi.GreenFieldPosition;
+      UINT8 BSize = Mi.LinBlueMaskSize ? Mi.LinBlueMaskSize : Mi.BlueMaskSize;
+      UINT8 BPos  = Mi.LinBlueMaskSize ? Mi.LinBlueFieldPosition : Mi.BlueFieldPosition;
+      if (RSize != 8 || RPos != 16 || GSize != 8 || GPos != 8 ||
+          BSize != 8 || BPos != 0)
+        continue;
+    }
 
     RX_GOP_MODE *M = &Private->Modes[Private->ModeCount++];
     SetMem(M, sizeof(*M), 0);
@@ -264,6 +272,7 @@ BuildModes(RX_GOP_PRIVATE *Private)
     M->Height = Mi.YResolution;
     M->FrameBuffer = Fb;
     M->FrameBufferSize = FbSize;
+    M->BarOffset = Fb - RX_BAR0_BASE;
     M->Info.Version = 0;
     M->Info.HorizontalResolution = Mi.XResolution;
     M->Info.VerticalResolution = Mi.YResolution;
@@ -327,7 +336,7 @@ ReadPixels(RX_GOP_PRIVATE *P, RX_GOP_MODE *M, UINTN X, UINTN Y,
   UINT64 Offset;
   EFI_STATUS Status;
   for (Row = 0; Row < Height; ++Row) {
-    Offset = (UINT64)(Y + Row) * M->Pitch + (UINT64)X * 4;
+    Offset = M->BarOffset + (UINT64)(Y + Row) * M->Pitch + (UINT64)X * 4;
     Status = P->PciIo->Mem.Read(P->PciIo, EfiPciIoWidthUint32, 0,
                                 Offset, Width, Buffer + Row * (Delta / 4));
     if (EFI_ERROR(Status)) return Status;
