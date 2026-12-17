@@ -25,10 +25,19 @@
 #define AMD_RX570_GOP_MARKER_GUID \
   { 0xA5D7B2E1, 0x9C43, 0x4A61, { 0x8F, 0x20, 0x57, 0x00, 0xA1, 0x1C, 0xE0, 0x01 } }
 
+typedef VOID (EFIAPI *AMD_RX570_GOP_LOG)(IN CONST CHAR16 *Message);
+
 typedef struct {
   UINT32 Signature;
   EFI_DRIVER_BINDING_PROTOCOL *Binding;
+  AMD_RX570_GOP_LOG Log;
 } AMD_RX570_GOP_DRIVER_MARKER;
+
+STATIC VOID EFIAPI
+AmdRx570GopLogCallback(IN CONST CHAR16 *Message)
+{
+  if (Message != NULL) Bar1LogEvent(Message);
+}
 
 #define AMD_RX570_GOP_MARKER_SIGNATURE SIGNATURE_32('R','X','M','K')
 
@@ -686,6 +695,9 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
           Marker->Signature == AMD_RX570_GOP_MARKER_SIGNATURE &&
           Marker->Binding != NULL) {
         DriverImageHandle = Marker->Binding->ImageHandle;
+        Marker->Log = AmdRx570GopLogCallback;
+        Bar1LogPrint(L"RX 570 GOP driver image handle=%p; diagnostic callback installed.\\n",
+                     DriverImageHandle);
       }
       if (Marker != NULL) {
         gBS->CloseProtocol(MarkerHandles[0], &(EFI_GUID)AMD_RX570_GOP_MARKER_GUID,
