@@ -1873,7 +1873,7 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
                  TRUE
                  );
     if (EFI_ERROR(TxStatus)) {
-      Bar1LogPrint(L"POST-TRANSACTION AUDIT FAILED: rolling back the PCI transaction.\\n");
+      Bar1LogPrint(L"POST-TRANSACTION AUDIT FAILED: rolling back the PCI transaction.\n");
       goto Rollback;
     }
 
