@@ -532,6 +532,7 @@ TargetRootBridgeCoversRange (
   BOOLEAN FoundTargetRoot;
   BOOLEAN EndFound;
   BOOLEAN OtherRootConflict;
+  BOOLEAN IsTargetRoot;
   UINT64 DescriptorBase;
   UINT64 DescriptorEnd;
 
@@ -590,9 +591,10 @@ TargetRootBridgeCoversRange (
       Status = EFI_NOT_FOUND;
     }
 
-    if (!EFI_ERROR(Status) &&
-        (UINT16)Id == 0x8086 &&
-        (UINT16)(Id >> 16) == 0x340E) {
+    IsTargetRoot = (!EFI_ERROR(Status) &&
+                    (UINT16)Id == 0x8086 &&
+                    (UINT16)(Id >> 16) == 0x340E);
+    if (IsTargetRoot) {
       FoundTargetRoot = TRUE;
     }
 
@@ -637,7 +639,7 @@ TargetRootBridgeCoversRange (
                 RangeBase,
                 RangeEnd - RangeBase + 1
                 )) {
-            if (FoundTargetRoot) {
+            if (IsTargetRoot) {
               if (Address->AddrTranslationOffset == 0 &&
                   Address->AddrSpaceGranularity >= 32 &&
                   DescriptorBase <= RangeBase &&
@@ -664,7 +666,7 @@ TargetRootBridgeCoversRange (
                 0xD000,
                 0x1000
                 ) &&
-              !FoundTargetRoot) {
+              !IsTargetRoot) {
             Bar1LogPrint(
               L"WINDOWS I/O RANGE COLLISION: another host root bridge (segment %u) advertises I/O [0x%Lx-0x%Lx] overlapping D000-DFFF.\n",
               RootIo->SegmentNumber,
