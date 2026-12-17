@@ -738,6 +738,14 @@ TryRepairRootPort7MemoryWindow (
   VOID *Resources;
   EFI_ACPI_ADDRESS_SPACE_DESCRIPTOR *Address;
   UINT32 OtherWindow;
+  UINT32 OtherPrefWindow;
+  UINT32 OtherPrefBaseUpper;
+  UINT32 OtherPrefLimitUpper;
+  UINT8 OtherPrefBaseType;
+  UINT8 OtherPrefLimitType;
+  BOOLEAN OtherPref64;
+  UINT64 OtherPrefBase;
+  UINT64 OtherPrefEnd;
   UINT64 OtherBase;
   UINT64 OtherEnd;
   UINTN MapSize;
@@ -949,6 +957,41 @@ TryRepairRootPort7MemoryWindow (
           LINUX_ROOTPORT7_MEM_END - LINUX_ROOTPORT7_MEM_BASE + 1
           )) {
       Bar1LogPrint(L"WINDOWS RANGE REPAIR SKIPPED: another PCI bridge overlaps Linux memory window F7C00000-F7DFFFFF.\n");
+      return EFI_SUCCESS;
+    }
+
+    if (EFI_ERROR(Read32(Records[Index].PciIo, 0x24, &OtherPrefWindow))) {
+      Bar1LogPrint(L"WINDOWS RANGE REPAIR SKIPPED: unable to inspect sibling bridge prefetch windows.\n");
+      return EFI_SUCCESS;
+    }
+
+    OtherPrefBaseType = (UINT8)(OtherPrefWindow & 0x0F);
+    OtherPrefLimitType = (UINT8)((OtherPrefWindow >> 16) & 0x0F);
+    OtherPref64 = (OtherPrefBaseType == 1 && OtherPrefLimitType == 1);
+    if ((!OtherPref64 && (OtherPrefBaseType != 0 || OtherPrefLimitType != 0))) {
+      continue;
+    }
+
+    OtherPrefBase = ((UINT64)(OtherPrefWindow & 0x0000FFF0U)) << 16;
+    OtherPrefEnd = (((UINT64)((OtherPrefWindow >> 16) & 0x0000FFF0U)) << 16) | 0xFFFFFULL;
+    if (OtherPref64) {
+      if (EFI_ERROR(Read32(Records[Index].PciIo, 0x28, &OtherPrefBaseUpper)) ||
+          EFI_ERROR(Read32(Records[Index].PciIo, 0x2C, &OtherPrefLimitUpper))) {
+        Bar1LogPrint(L"WINDOWS RANGE REPAIR SKIPPED: sibling 64-bit prefetch window is unreadable.\n");
+        return EFI_SUCCESS;
+      }
+      OtherPrefBase |= ((UINT64)OtherPrefBaseUpper << 32);
+      OtherPrefEnd |= ((UINT64)OtherPrefLimitUpper << 32);
+    }
+
+    if (OtherPrefBase <= OtherPrefEnd &&
+        RangesOverlap(
+          OtherPrefBase,
+          OtherPrefEnd - OtherPrefBase + 1,
+          LINUX_ROOTPORT7_MEM_BASE,
+          LINUX_ROOTPORT7_MEM_END - LINUX_ROOTPORT7_MEM_BASE + 1
+          )) {
+      Bar1LogPrint(L"WINDOWS RANGE REPAIR SKIPPED: another PCI bridge prefetch window overlaps Linux memory range F7C00000-F7DFFFFF.\n");
       return EFI_SUCCESS;
     }
   }
