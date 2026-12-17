@@ -13,6 +13,7 @@
 **/
 #include <Uefi.h>
 #include <Protocol/PciIo.h>
+#include <Protocol/PciRootBridgeIo.h>
 #include <Library/UefiBootServicesTableLib.h>
 #include <Library/BaseMemoryLib.h>
 #include "Bar1Log.h"
@@ -244,6 +245,182 @@ IsBlockingMemoryType (
   return (Type != EfiMemoryMappedIOPortSpace);
 }
 
+
+STATIC
+EFI_STATUS
+AuditHostRootBridgeWindow (
+  IN EFI_HANDLE ImageHandle,
+  IN AMD_PCI_RECORD *TargetBridge
+  )
+{
+  EFI_STATUS Status;
+  EFI_HANDLE *RootHandles;
+  UINTN RootCount;
+  UINTN Index;
+  EFI_PCI_ROOT_BRIDGE_IO_PROTOCOL *RootIo;
+  UINT32 Id;
+  VOID *Resources;
+  UINT8 *Cursor;
+  UINT16 DescriptorLength;
+  UINTN Guard;
+  EFI_ACPI_ADDRESS_SPACE_DESCRIPTOR *Address;
+  BOOLEAN FoundTargetRoot;
+  BOOLEAN Covered;
+  UINT64 TargetEnd;
+
+  RootHandles = NULL;
+  RootCount = 0;
+  FoundTargetRoot = FALSE;
+  Covered = FALSE;
+  TargetEnd = AMD_TARGET_APERTURE_END;
+
+  Status = gBS->LocateHandleBuffer (
+                  ByProtocol,
+                  &gEfiPciRootBridgeIoProtocolGuid,
+                  NULL,
+                  &RootCount,
+                  &RootHandles
+                  );
+  if (EFI_ERROR(Status) || RootCount == 0) {
+    Bar1LogPrint (L"RESOURCE AUDIT INCOMPLETE: PCI root-bridge I/O protocol is unavailable; refusing transaction.\n");
+    return EFI_NOT_READY;
+  }
+
+  for (Index = 0; Index < RootCount; Index++) {
+    RootIo = NULL;
+    Status = gBS->OpenProtocol (
+                    RootHandles[Index],
+                    &gEfiPciRootBridgeIoProtocolGuid,
+                    (VOID **)&RootIo,
+                    ImageHandle,
+                    NULL,
+                    EFI_OPEN_PROTOCOL_GET_PROTOCOL
+                    );
+    if (EFI_ERROR(Status) || RootIo == NULL) {
+      continue;
+    }
+
+    if (RootIo->SegmentNumber != TargetBridge->Segment) {
+      gBS->CloseProtocol (
+             RootHandles[Index],
+             &gEfiPciRootBridgeIoProtocolGuid,
+             ImageHandle,
+             NULL
+             );
+      continue;
+    }
+
+    Id = 0;
+    Status = RootIo->Pci.Read (
+                          RootIo,
+                          EfiPciWidthUint32,
+                          EFI_PCI_ADDRESS (
+                            TargetBridge->Bus,
+                            TargetBridge->Device,
+                            TargetBridge->Function,
+                            0
+                            ),
+                          1,
+                          &Id
+                          );
+    if (EFI_ERROR(Status) ||
+        (UINT16)Id != 0x8086 ||
+        (UINT16)(Id >> 16) != 0x340E) {
+      gBS->CloseProtocol (
+             RootHandles[Index],
+             &gEfiPciRootBridgeIoProtocolGuid,
+             ImageHandle,
+             NULL
+             );
+      continue;
+    }
+
+    FoundTargetRoot = TRUE;
+    Resources = NULL;
+    Status = RootIo->Configuration(RootIo, &Resources);
+    if (EFI_ERROR(Status) || Resources == NULL) {
+      Bar1LogPrint (L"RESOURCE AUDIT INCOMPLETE: root bridge for 00:07.0 cannot report its resource windows (%r); refusing transaction.\n", Status);
+      gBS->CloseProtocol (
+             RootHandles[Index],
+             &gEfiPciRootBridgeIoProtocolGuid,
+             ImageHandle,
+             NULL
+             );
+      FreePool(RootHandles);
+      return EFI_NOT_READY;
+    }
+
+    //
+    // The root-bridge protocol returns ACPI-format resource descriptors.
+    // This only reads the firmware's live root-bridge resource configuration;
+    // it does not load, replace, or modify any ACPI table.
+    //
+    Cursor = (UINT8 *)Resources;
+    for (Guard = 0; Guard < 256; Guard++) {
+      if (*Cursor == ACPI_END_TAG_DESCRIPTOR) {
+        break;
+      }
+
+      if ((*Cursor & 0x80U) != 0) {
+        DescriptorLength = (UINT16)(Cursor[1] | ((UINT16)Cursor[2] << 8));
+        if (*Cursor == ACPI_QWORD_ADDRESS_SPACE_DESCRIPTOR &&
+            DescriptorLength == sizeof(EFI_ACPI_ADDRESS_SPACE_DESCRIPTOR) - 3) {
+          Address = (EFI_ACPI_ADDRESS_SPACE_DESCRIPTOR *)Cursor;
+          if (Address->ResType == ACPI_ADDRESS_SPACE_TYPE_MEM &&
+              Address->AddrRangeMin <= AMD_TARGET_BAR0_BASE &&
+              Address->AddrRangeMax >= TargetEnd &&
+              Address->AddrLen >= (TargetEnd - AMD_TARGET_BAR0_BASE + 1)) {
+            if (Address->AddrTranslationOffset != 0) {
+              Bar1LogPrint (L"RESOURCE AUDIT INCOMPLETE: root bridge reports nonzero MMIO translation 0x%016Lx for the target aperture; register addresses cannot safely be assumed identical.\n",
+                            Address->AddrTranslationOffset);
+              FreePool(Resources);
+              gBS->CloseProtocol (
+                     RootHandles[Index],
+                     &gEfiPciRootBridgeIoProtocolGuid,
+                     ImageHandle,
+                     NULL
+                     );
+              FreePool(RootHandles);
+              return EFI_UNSUPPORTED;
+            }
+
+            Covered = TRUE;
+          }
+        }
+
+        Cursor += 3 + DescriptorLength;
+      } else {
+        Cursor += 1 + (*Cursor & 0x07U);
+      }
+    }
+
+    FreePool(Resources);
+    gBS->CloseProtocol (
+           RootHandles[Index],
+           &gEfiPciRootBridgeIoProtocolGuid,
+           ImageHandle,
+           NULL
+           );
+    break;
+  }
+
+  FreePool(RootHandles);
+
+  if (!FoundTargetRoot) {
+    Bar1LogPrint (L"RESOURCE AUDIT INCOMPLETE: could not identify the host root bridge containing PCI 00:07.0; refusing transaction.\n");
+    return EFI_NOT_READY;
+  }
+
+  if (!Covered) {
+    Bar1LogPrint (L"BLOCKER ROOT BRIDGE APERTURE: host bridge resources do not contain the complete target range [0x%016Lx-0x%016Lx]; programming 00:07.0 alone cannot make this range allocatable.\n",
+                  AMD_TARGET_BAR0_BASE,
+                  AMD_TARGET_APERTURE_END);
+    return EFI_ACCESS_DENIED;
+  }
+
+  return EFI_SUCCESS;
+}
+
 STATIC
 EFI_STATUS
 AuditTargetApertureConflicts (
@@ -285,6 +462,14 @@ AuditTargetApertureConflicts (
 
   Conflict = FALSE;
   TargetLength = AMD_TARGET_APERTURE_END - AMD_TARGET_BAR0_BASE + 1;
+
+  Status = AuditHostRootBridgeWindow (
+             gImageHandle,
+             &Records[TargetBridgeIndex]
+             );
+  if (EFI_ERROR(Status)) {
+    return Status;
+  }
 
   //
   // Inventory every enumerated PCI function's assigned BARs. GetBarAttributes
