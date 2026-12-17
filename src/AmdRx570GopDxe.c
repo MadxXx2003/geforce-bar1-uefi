@@ -336,8 +336,9 @@ ReadPixels(RX_GOP_PRIVATE *P, RX_GOP_MODE *M, UINTN X, UINTN Y,
   UINT64 Offset;
   EFI_STATUS Status;
   for (Row = 0; Row < Height; ++Row) {
-    Offset = M->BarOffset + (UINT64)(Y + Row) * M->Pitch + (UINT64)X * 4;
-    Status = P->PciIo->Mem.Read(P->PciIo, EfiPciIoWidthUint32, 0,
+    Offset = M->FrameBuffer + (UINT64)(Y + Row) * M->Pitch + (UINT64)X * 4;
+    Status = P->PciIo->Mem.Read(P->PciIo, EfiPciIoWidthUint32,
+                                EFI_PCI_IO_PASS_THROUGH_BAR,
                                 Offset, Width, Buffer + Row * (Delta / 4));
     if (EFI_ERROR(Status)) return Status;
   }
@@ -354,7 +355,8 @@ WritePixels(RX_GOP_PRIVATE *P, RX_GOP_MODE *M, UINTN X, UINTN Y,
   EFI_STATUS Status;
   for (Row = 0; Row < Height; ++Row) {
     Offset = M->BarOffset + (UINT64)(Y + Row) * M->Pitch + (UINT64)X * 4;
-    Status = P->PciIo->Mem.Write(P->PciIo, EfiPciIoWidthUint32, 0,
+    Status = P->PciIo->Mem.Write(P->PciIo, EfiPciIoWidthUint32,
+                                 EFI_PCI_IO_PASS_THROUGH_BAR,
                                  Offset, Width, Buffer + Row * (Delta / 4));
     if (EFI_ERROR(Status)) return Status;
   }
