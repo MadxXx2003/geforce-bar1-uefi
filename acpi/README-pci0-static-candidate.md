@@ -11,7 +11,7 @@ Separate candidate based on original `acpi/dsdt.dsl`; original unchanged.
 - Hardcode observed legacy VGA/ROM and fixed chipset windows.
 
 ## Validation
-**Source-only experimental candidate. Not compiled or boot-tested.** Compile with ACPICA `iasl`, inspect the generated resource template, and test only with the original DSDT available as a Clover/EFI fallback.
+**ASL compilation verified by the user with ACPICA iasl 20260408: 0 errors, 55 warnings, 95 remarks.** AML output was generated (22,244 bytes). The AML resource template has not yet been independently disassembled/inspected and has not been boot-tested. Inspect the generated AML and test only with the original DSDT available as a Clover/EFI fallback.
 
 ## Evidence
 From Linux `pci=use_crs`:
