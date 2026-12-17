@@ -540,10 +540,11 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
           AMD_TARGET_BAR0_BASE, AMD_TARGET_BAR2_BASE, AMD_TARGET_PREF_LOW,
           AMD_TARGET_PREF_BASE_HI, AMD_TARGET_PREF_LIMIT_HI);
 
-    // Keep Clover's GOP driver connected; do not Stop(), reconnect, or
-    // validate it during this PCI experiment. Its framebuffer may become
-    // stale when BAR0 moves, so suppress console writes after this point.
-    Bar1LogEvent(L"Clover GOP left connected; console output suppressed before BAR relocation");
+    // Suppress console writes before moving BAR0. After the PCI transaction,
+    // DisconnectController() is applied only to the RX 570 PCI function so
+    // any Clover graphics driver managing that function is stopped before
+    // our dedicated GOP driver is connected. No other device is disconnected.
+    Bar1LogEvent(L"Console output suppressed before RX 570 BAR relocation");
     Bar1LogDisableConsole();
 
     // Disable only the RX 570's memory decoding. Preserve I/O decode and
@@ -684,27 +685,31 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
       Bar1LogPrint(L"Found %u AmdRx570GopDxe marker instance(s); validating each loaded image.\n",
                    MarkerCount);
 
-      if (ExistingGop) {
-        DisconnectStatus = gBS->DisconnectController(Records[GpuIndex].Handle,
-                                                       NULL, NULL);
-        Bar1LogStatus(L"RX 570 targeted DisconnectController", DisconnectStatus);
-        if (EFI_ERROR(DisconnectStatus)) {
-          Status = DisconnectStatus;
-          goto Exit;
-        }
+      /*
+       * Disconnect every driver managing only the RX 570 endpoint, even if
+       * GOP was not published directly on this controller handle. Some
+       * firmware graphics drivers expose GOP on a child handle. The call is
+       * deliberately limited to 04:00.0; 04:00.1 and 00:07.0 are untouched.
+       */
+      DisconnectStatus = gBS->DisconnectController(Records[GpuIndex].Handle,
+                                                     NULL, NULL);
+      Bar1LogStatus(L"RX 570 targeted DisconnectController", DisconnectStatus);
+      if (EFI_ERROR(DisconnectStatus) && DisconnectStatus != EFI_NOT_FOUND) {
+        Status = DisconnectStatus;
+        goto Exit;
+      }
 
-        Gop = NULL;
-        GopStatus = gBS->OpenProtocol(Records[GpuIndex].Handle,
-                                      &gEfiGraphicsOutputProtocolGuid,
-                                      (VOID **)&Gop, ImageHandle, NULL,
-                                      EFI_OPEN_PROTOCOL_GET_PROTOCOL);
-        if (!EFI_ERROR(GopStatus)) {
-          gBS->CloseProtocol(Records[GpuIndex].Handle,
-                             &gEfiGraphicsOutputProtocolGuid, ImageHandle, NULL);
-          Bar1LogEvent(L"Existing GOP remains after disconnect; refusing unsafe protocol theft");
-          Status = EFI_ACCESS_DENIED;
-          goto Exit;
-        }
+      Gop = NULL;
+      GopStatus = gBS->OpenProtocol(Records[GpuIndex].Handle,
+                                    &gEfiGraphicsOutputProtocolGuid,
+                                    (VOID **)&Gop, ImageHandle, NULL,
+                                    EFI_OPEN_PROTOCOL_GET_PROTOCOL);
+      if (!EFI_ERROR(GopStatus)) {
+        gBS->CloseProtocol(Records[GpuIndex].Handle,
+                           &gEfiGraphicsOutputProtocolGuid, ImageHandle, NULL);
+        Bar1LogEvent(L"GOP remains on RX 570 controller after targeted disconnect; refusing unsafe protocol theft");
+        Status = EFI_ACCESS_DENIED;
+        goto Exit;
       }
 
       /*
