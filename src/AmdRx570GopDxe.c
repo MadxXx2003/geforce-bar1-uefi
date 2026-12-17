@@ -433,7 +433,7 @@ DriverSupported(EFI_DRIVER_BINDING_PROTOCOL *This, EFI_HANDLE Controller,
   UINT32 Id, BarLo, BarHi;
   Status = gBS->OpenProtocol(Controller, &gEfiPciIoProtocolGuid, (VOID **)&Pci,
                              This->DriverBindingHandle, Controller,
-                             EFI_OPEN_PROTOCOL_BY_DRIVER);
+                             EFI_OPEN_PROTOCOL_GET_PROTOCOL);
   if (EFI_ERROR(Status)) return Status;
   Status = Pci->GetLocation(Pci, &Seg, &Bus, &Dev, &Func);
   if (!EFI_ERROR(Status) && (Seg != 0 || Bus != RX_BUS || Dev != RX_DEV || Func != RX_FUNC))
@@ -471,6 +471,8 @@ DriverStart(EFI_DRIVER_BINDING_PROTOCOL *This, EFI_HANDLE Controller,
     Status = EFI_NOT_READY;
     goto Fail;
   }
+  gBS->CloseProtocol(Controller, &gEfiPciIoProtocolGuid,
+                     This->DriverBindingHandle, Controller);
   P = AllocateZeroPool(sizeof(*P));
   if (P == NULL) { Status = EFI_OUT_OF_RESOURCES; goto Fail; }
   P->Signature = GOP_SIGNATURE;
@@ -518,8 +520,7 @@ DriverStop(EFI_DRIVER_BINDING_PROTOCOL *This, EFI_HANDLE Controller,
   Status = gBS->UninstallProtocolInterface(Controller, &gEfiGraphicsOutputProtocolGuid, Gop);
   if (EFI_ERROR(Status)) return Status;
   FreePool(P);
-  return gBS->CloseProtocol(Controller, &gEfiPciIoProtocolGuid,
-                            This->DriverBindingHandle, Controller);
+  return EFI_SUCCESS;
 }
 
 EFI_STATUS EFIAPI
