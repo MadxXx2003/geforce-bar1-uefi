@@ -1373,9 +1373,10 @@ AuditTargetApertureConflicts (
         // a nonzero memory BAR as absent: that would make the global scan
         // incomplete and could hide the exact allocation conflict we seek.
         //
-        if (RawBar != 0 && RawBar != 0xFFFFFFFFU && (RawBar & 1U) == 0) {
+        if (RawBar != 0 && RawBar != 0xFFFFFFFFU &&
+            (((RawBar & 1U) == 0) || PostTransaction)) {
           Bar1LogPrint (
-            L"RESOURCE AUDIT INCOMPLETE: PCI memory BAR%u at %04x:%02x:%02x.%x is programmed (0x%08x) but GetBarAttributes cannot describe it; refusing transaction.\n",
+            L"RESOURCE AUDIT INCOMPLETE: programmed PCI BAR%u at %04x:%02x:%02x.%x (0x%08x) cannot be described by GetBarAttributes; refusing transaction/audit.\n",
             Bar,
             Records[Index].Segment,
             Records[Index].Bus,
