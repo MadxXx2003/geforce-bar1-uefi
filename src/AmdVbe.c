@@ -313,8 +313,10 @@ ProbeAmdVbeModes(
   }
   if (CompareMem(Info->Signature, "VESA", 4) != 0 ||
       Info->Version < 0x0200 || Info->VideoModePtr == 0) {
-    Bar1LogPrint(L"AMD VBE: invalid controller block signature/version/list: %.4a version=0x%04x list=0x%08x\n",
-                 Info->Signature, Info->Version, Info->VideoModePtr);
+    Bar1LogPrint(L"AMD VBE: invalid controller block signature=%02x%02x%02x%02x version=0x%04x list=0x%08x\n",
+                 (UINT8)Info->Signature[0], (UINT8)Info->Signature[1],
+                 (UINT8)Info->Signature[2], (UINT8)Info->Signature[3],
+                 Info->Version, Info->VideoModePtr);
     Status = EFI_COMPROMISED_DATA;
     goto Done;
   }
