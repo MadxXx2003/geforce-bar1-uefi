@@ -70,9 +70,11 @@ on it. Keep the existing Clover video driver enabled as a fallback.
 
 ### Clover setup
 
-1. Copy `AmdRx570GopDxe.efi` into the active Clover
-   `drivers/UEFI` directory.
-2. Enable that driver in the active Clover configuration's UEFI Drivers list.
+1. For Clover r4986 and newer, copy `AmdRx570GopDxe.efi` into
+   `EFI/CLOVER/drivers/UEFI`. Older Clover revisions use
+   `EFI/CLOVER/drivers64UEFI`.
+2. Ensure the driver is not listed under Clover's `DisableDrivers` setting.
+   Clover normally scans the appropriate UEFI driver directory.
 3. Keep the existing Clover video driver enabled for recovery.
 4. Run `GeForceBar1Uefi.efi` after Clover has loaded its drivers.
 5. Check `bar1-log.txt` for the post-remap connection and GOP installation
