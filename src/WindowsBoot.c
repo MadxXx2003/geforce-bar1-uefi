@@ -127,7 +127,6 @@ BootWindows(
     }
 
     Bar1LogEvent(L"Handing control to Windows bootx64.efi");
-    Bar1LogEvent(L"Handing control to Windows bootx64.efi");
     
     Status = gBS->StartImage(
                     BootImage,
