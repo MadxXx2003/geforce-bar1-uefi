@@ -117,6 +117,8 @@ jobs:
           cp src/AmdRx570.c edk2/GeForceBar1Uefi/src/
           cp src/AmdGop.c edk2/GeForceBar1Uefi/src/
           cp src/AmdGop.h edk2/GeForceBar1Uefi/src/
+          cp src/AmdVbe.c edk2/GeForceBar1Uefi/src/
+          cp src/AmdVbe.h edk2/GeForceBar1Uefi/src/
 
       - name: Register application in platform DSC
         working-directory: edk2
