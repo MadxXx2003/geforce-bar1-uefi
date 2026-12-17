@@ -280,10 +280,6 @@ AuditTargetApertureConflicts (
   UINTN Offset;
   UINTN Index;
   UINTN Bar;
-  UINTN Segment;
-  UINTN Bus;
-  UINTN Device;
-  UINTN Function;
   UINT64 BarBase;
   UINT64 BarLength;
   UINT64 Supports;
@@ -311,7 +307,7 @@ AuditTargetApertureConflicts (
   // writing all ones, so this audit is read-only.
   //
   for (Index = 0; Index < Count; Index++) {
-    if (Records[Index].PciIo == NULL || Index == GpuIndex) {
+    if (Records[Index].PciIo == NULL) {
       continue;
     }
 
