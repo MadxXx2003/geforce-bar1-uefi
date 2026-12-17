@@ -18,6 +18,7 @@
   src/WindowsBoot.c
   src/AmdRx570.c
   src/AmdGop.c
+  src/AmdVbe.c
 
 [Packages]
   MdePkg/MdePkg.dec
@@ -28,6 +29,7 @@
   UefiLib
   MemoryAllocationLib
   BaseMemoryLib
+  BaseLib
   DevicePathLib
   PrintLib
 
