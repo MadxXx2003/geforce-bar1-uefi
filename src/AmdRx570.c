@@ -925,6 +925,7 @@ TryRepairRootPort7MemoryWindow (
     Bar1LogPrint(L"WINDOWS RANGE REPAIR FAILED: could not write Linux memory window (%r).\n", Status);
     return Status;
   }
+  *Changed = TRUE;
 
   Status = Read32(Records[TargetBridgeIndex].PciIo, 0x20, &OtherWindow);
   if (EFI_ERROR(Status) || OtherWindow != LINUX_ROOTPORT7_MEM_REG) {
@@ -932,7 +933,6 @@ TryRepairRootPort7MemoryWindow (
     return EFI_DEVICE_ERROR;
   }
 
-  *Changed = TRUE;
   Bar1LogPrint(L"WINDOWS RANGE REPAIR APPLIED: Root Port 7 non-prefetchable window moved from DFD00000-DFFFFFFF to Linux's F7C00000-F7DFFFFF.\n");
   return EFI_SUCCESS;
 }
@@ -1014,6 +1014,9 @@ AuditTargetApertureConflicts (
     UINT32 PrefLow;
     UINT32 PrefBaseHigh;
     UINT32 PrefLimitHigh;
+    UINT32 PortMemoryWindow;
+    UINT64 PortMemoryBase;
+    UINT64 PortMemoryEnd;
 
     Status = FindRebarBar0(
                Records[TargetGpuIndex].PciIo,
@@ -1054,10 +1057,31 @@ AuditTargetApertureConflicts (
         );
       Conflict = TRUE;
     }
+
+    if (EFI_ERROR(Read32(Records[TargetBridgeIndex].PciIo, 0x20, &PortMemoryWindow))) {
+      Bar1LogPrint(L"POST-AUDIT INCOMPLETE: cannot reread Root Port 7 non-prefetchable memory window.\n");
+      AuditIncomplete = TRUE;
+    } else {
+      PortMemoryBase = ((UINT64)(PortMemoryWindow & 0x0000FFF0U)) << 16;
+      PortMemoryEnd = (((UINT64)((PortMemoryWindow >> 16) & 0x0000FFF0U)) << 16) | 0xFFFFFULL;
+      if (PortMemoryBase <= PortMemoryEnd &&
+          (RangesOverlap(PortMemoryBase, PortMemoryEnd - PortMemoryBase + 1,
+                         WINDOWS_CONFLICT_RANGE1_BASE,
+                         WINDOWS_CONFLICT_RANGE1_END - WINDOWS_CONFLICT_RANGE1_BASE + 1) ||
+           RangesOverlap(PortMemoryBase, PortMemoryEnd - PortMemoryBase + 1,
+                         WINDOWS_CONFLICT_RANGE2_BASE,
+                         WINDOWS_CONFLICT_RANGE2_END - WINDOWS_CONFLICT_RANGE2_BASE + 1))) {
+        Bar1LogPrint(
+          L"WINDOWS-REPORTED RANGE STILL CLAIMED: Root Port 7 non-prefetchable window 0x%016Lx-0x%016Lx (register 0x%08x).\n",
+          PortMemoryBase, PortMemoryEnd, PortMemoryWindow
+          );
+        Conflict = TRUE;
+      }
+    }
   }
 
   //
-  // Inventory every enumerated PCI function's assigned BARs. GetBarAttributes
+  // Inventory every enumerated PCI function's assigned memory BARs. GetBarAttributes
   // returns the current host-address base and length without probing BARs by
   // writing all ones, so this audit is read-only.
   //
@@ -1183,6 +1207,24 @@ AuditTargetApertureConflicts (
             Bar
             );
           AuditIncomplete = TRUE;
+        } else if (PostTransaction &&
+                   (RangesOverlap(BarBase, BarLength,
+                                  WINDOWS_CONFLICT_RANGE1_BASE,
+                                  WINDOWS_CONFLICT_RANGE1_END - WINDOWS_CONFLICT_RANGE1_BASE + 1) ||
+                    RangesOverlap(BarBase, BarLength,
+                                  WINDOWS_CONFLICT_RANGE2_BASE,
+                                  WINDOWS_CONFLICT_RANGE2_END - WINDOWS_CONFLICT_RANGE2_BASE + 1))) {
+          Bar1LogPrint(
+            L"WINDOWS-REPORTED RANGE COLLISION: PCI BAR at %04x:%02x:%02x.%x BAR%u [0x%016Lx-0x%016Lx] intersects a historically conflicting Windows resource range.\n",
+            Records[Index].Segment,
+            Records[Index].Bus,
+            Records[Index].Device,
+            Records[Index].Function,
+            Bar,
+            BarBase,
+            BarBase + BarLength - 1
+            );
+          Conflict = TRUE;
         } else if (RangesOverlap (
               BarBase,
               BarLength,
@@ -1237,6 +1279,44 @@ AuditTargetApertureConflicts (
 
     WindowBase = ((UINT64)(Window & 0x0000FFF0U)) << 16;
     WindowLimit = (((UINT64)((Window >> 16) & 0x0000FFF0U)) << 16) | 0xFFFFFULL;
+    if (PostTransaction && WindowBase <= WindowLimit &&
+        (RangesOverlap(WindowBase, WindowLimit - WindowBase + 1,
+                       WINDOWS_CONFLICT_RANGE1_BASE,
+                       WINDOWS_CONFLICT_RANGE1_END - WINDOWS_CONFLICT_RANGE1_BASE + 1) ||
+         RangesOverlap(WindowBase, WindowLimit - WindowBase + 1,
+                       WINDOWS_CONFLICT_RANGE2_BASE,
+                       WINDOWS_CONFLICT_RANGE2_END - WINDOWS_CONFLICT_RANGE2_BASE + 1))) {
+      Bar1LogPrint(
+        L"WINDOWS-REPORTED RANGE CLAIMED BY BRIDGE: %04x:%02x:%02x.%x memory window [0x%016Lx-0x%016Lx].\n",
+        Records[Index].Segment,
+        Records[Index].Bus,
+        Records[Index].Device,
+        Records[Index].Function,
+        WindowBase,
+        WindowLimit
+        );
+      Conflict = TRUE;
+    }
+
+    if (PostTransaction && WindowBase <= WindowLimit &&
+        (RangesOverlap(WindowBase, WindowLimit - WindowBase + 1,
+                       WINDOWS_CONFLICT_RANGE1_BASE,
+                       WINDOWS_CONFLICT_RANGE1_END - WINDOWS_CONFLICT_RANGE1_BASE + 1) ||
+         RangesOverlap(WindowBase, WindowLimit - WindowBase + 1,
+                       WINDOWS_CONFLICT_RANGE2_BASE,
+                       WINDOWS_CONFLICT_RANGE2_END - WINDOWS_CONFLICT_RANGE2_BASE + 1))) {
+      Bar1LogPrint(
+        L"WINDOWS-REPORTED RANGE CLAIMED BY PREFETCH BRIDGE: %04x:%02x:%02x.%x [0x%016Lx-0x%016Lx].\n",
+        Records[Index].Segment,
+        Records[Index].Bus,
+        Records[Index].Device,
+        Records[Index].Function,
+        WindowBase,
+        WindowLimit
+        );
+      Conflict = TRUE;
+    }
+
     if (WindowBase <= WindowLimit &&
         WindowBase <= AMD_TARGET_APERTURE_END &&
         AMD_TARGET_BAR0_BASE <= WindowLimit) {
@@ -1366,6 +1446,23 @@ AuditTargetApertureConflicts (
         DescBase <= TargetRootWindowBase &&
         DescBase + DescLength - 1 >= TargetRootWindowEnd) {
       continue;
+    }
+
+    if (PostTransaction &&
+        Desc->Type != EfiMemoryMappedIO &&
+        (RangesOverlap(DescBase, DescLength,
+                       WINDOWS_CONFLICT_RANGE1_BASE,
+                       WINDOWS_CONFLICT_RANGE1_END - WINDOWS_CONFLICT_RANGE1_BASE + 1) ||
+         RangesOverlap(DescBase, DescLength,
+                       WINDOWS_CONFLICT_RANGE2_BASE,
+                       WINDOWS_CONFLICT_RANGE2_END - WINDOWS_CONFLICT_RANGE2_BASE + 1))) {
+      Bar1LogPrint(
+        L"WINDOWS-REPORTED RANGE UNAVAILABLE IN UEFI MEMORY MAP: type=%u [0x%016Lx-0x%016Lx].\n",
+        Desc->Type,
+        DescBase,
+        DescBase + DescLength - 1
+        );
+      Conflict = TRUE;
     }
 
     if (RangesOverlap (
