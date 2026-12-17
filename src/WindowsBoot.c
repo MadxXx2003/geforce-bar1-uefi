@@ -10,12 +10,14 @@
 
 #include <Guid/GlobalVariable.h>
 #include <Protocol/DevicePath.h>
+#include <Protocol/SimpleFileSystem.h>
 
 #include <Library/UefiBootServicesTableLib.h>
 #include <Library/UefiRuntimeServicesTableLib.h>
 #include <Library/MemoryAllocationLib.h>
 #include <Library/BaseMemoryLib.h>
 #include <Library/UefiLib.h>
+#include <Library/DevicePathLib.h>
 
 #include "WindowsBoot.h"
 #include "Bar1Log.h"
@@ -197,6 +199,147 @@ TryWindowsLoadOption (
   return Status;
 }
 
+
+STATIC
+EFI_STATUS
+TryWindowsFileSystemEntry (
+  IN EFI_HANDLE ParentImageHandle,
+  IN EFI_HANDLE FileSystemHandle
+  )
+{
+  EFI_STATUS Status;
+  EFI_SIMPLE_FILE_SYSTEM_PROTOCOL *FileSystem;
+  EFI_FILE_PROTOCOL *Root;
+  EFI_FILE_PROTOCOL *File;
+  EFI_DEVICE_PATH_PROTOCOL *DevicePath;
+  EFI_HANDLE ChildImage;
+  UINTN ExitDataSize;
+  CHAR16 *ExitData;
+
+  FileSystem = NULL;
+  Root = NULL;
+  File = NULL;
+  DevicePath = NULL;
+  ChildImage = NULL;
+  ExitData = NULL;
+  ExitDataSize = 0;
+
+  Status = gBS->OpenProtocol(
+                  FileSystemHandle,
+                  &gEfiSimpleFileSystemProtocolGuid,
+                  (VOID **)&FileSystem,
+                  ParentImageHandle,
+                  NULL,
+                  EFI_OPEN_PROTOCOL_GET_PROTOCOL
+                  );
+  if (EFI_ERROR(Status) || FileSystem == NULL) {
+    return EFI_NOT_FOUND;
+  }
+
+  Status = FileSystem->OpenVolume(FileSystem, &Root);
+  gBS->CloseProtocol(
+         FileSystemHandle,
+         &gEfiSimpleFileSystemProtocolGuid,
+         ParentImageHandle,
+         NULL
+         );
+  if (EFI_ERROR(Status) || Root == NULL) {
+    return EFI_NOT_FOUND;
+  }
+
+  Status = Root->Open(
+                   Root,
+                   &File,
+                   L"\\EFI\\Microsoft\\Boot\\bootmgfw.efi",
+                   EFI_FILE_MODE_READ,
+                   0
+                   );
+  if (EFI_ERROR(Status) || File == NULL) {
+    Root->Close(Root);
+    return EFI_NOT_FOUND;
+  }
+
+  File->Close(File);
+  Root->Close(Root);
+
+  DevicePath = FileDevicePath(
+                 FileSystemHandle,
+                 L"\\EFI\\Microsoft\\Boot\\bootmgfw.efi"
+                 );
+  if (DevicePath == NULL) {
+    return EFI_OUT_OF_RESOURCES;
+  }
+
+  Bar1LogPrint(L"Trying Windows Boot Manager at \\\\EFI\\\\Microsoft\\\\Boot\\\\bootmgfw.efi on an available EFI filesystem.\\n");
+  Status = gBS->LoadImage(
+                  TRUE,
+                  ParentImageHandle,
+                  DevicePath,
+                  NULL,
+                  0,
+                  &ChildImage
+                  );
+  FreePool(DevicePath);
+  if (EFI_ERROR(Status)) {
+    return Status;
+  }
+
+  Status = gBS->StartImage(ChildImage, &ExitDataSize, &ExitData);
+  if (ExitData != NULL) {
+    Bar1LogPrint(L"Windows Boot Manager returned: %s\\n", ExitData);
+    gBS->FreePool(ExitData);
+  } else {
+    Bar1LogPrint(L"Windows Boot Manager returned: %r\\n", Status);
+  }
+
+  gBS->UnloadImage(ChildImage);
+  return Status;
+}
+
+STATIC
+EFI_STATUS
+WindowsBootFileSystemFallback (
+  IN EFI_HANDLE ParentImageHandle
+  )
+{
+  EFI_STATUS Status;
+  EFI_HANDLE *Handles;
+  UINTN Count;
+  UINTN Index;
+  EFI_STATUS LastStatus;
+
+  Handles = NULL;
+  Count = 0;
+  LastStatus = EFI_NOT_FOUND;
+
+  Status = gBS->LocateHandleBuffer(
+                  ByProtocol,
+                  &gEfiSimpleFileSystemProtocolGuid,
+                  NULL,
+                  &Count,
+                  &Handles
+                  );
+  if (EFI_ERROR(Status) || Count == 0) {
+    Bar1LogPrint(L"No EFI filesystem handles were available for Windows fallback discovery.\\n");
+    return EFI_NOT_FOUND;
+  }
+
+  for (Index = 0; Index < Count; Index++) {
+    Status = TryWindowsFileSystemEntry(ParentImageHandle, Handles[Index]);
+    if (Status == EFI_NOT_FOUND) {
+      continue;
+    }
+
+    LastStatus = Status;
+    if (!EFI_ERROR(Status)) {
+      break;
+    }
+  }
+
+  FreePool(Handles);
+  return LastStatus;
+}
+
 EFI_STATUS
 EFIAPI
 WindowsBootChainload (
@@ -262,8 +405,13 @@ WindowsBootChainload (
 
   gBS->FreePool(BootOrder);
 
-  if (LastStatus == EFI_NOT_FOUND) {
-    Bar1LogPrint(L"No active Windows Boot Manager entry was found in UEFI BootOrder.\n");
+  if (EFI_ERROR(LastStatus)) {
+    Bar1LogPrint(L"No usable Windows Boot Manager entry was launched from UEFI BootOrder; trying standard ESP path discovery.\n");
+    LastStatus = WindowsBootFileSystemFallback(ParentImageHandle);
+  }
+
+  if (EFI_ERROR(LastStatus)) {
+    Bar1LogPrint(L"Windows Boot Manager could not be located or launched.\n");
   }
 
   return LastStatus;
