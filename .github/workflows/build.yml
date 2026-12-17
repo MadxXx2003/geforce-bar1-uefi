@@ -4,7 +4,7 @@ name: Build Clover AMD RX 570 UEFI application
 on:
   workflow_dispatch:
   pull_request:
-    branches: [ main, amd-rx570-t7500 ]
+    branches: [ main, amd-rx570-t7500, amd-rx570-gop-driver ]
     paths:
       - 'src/**'
       - '*.inf'
@@ -180,6 +180,7 @@ jobs:
           if [ -d edk2/.git ]; then
             git -C edk2 checkout -- MdeModulePkg/MdeModulePkg.dsc || true
             rm -rf edk2/GeForceBar1Uefi
+            rm -rf edk2/AmdRx570GopDxe
             rm -rf edk2/Build
           fi
 
