@@ -410,6 +410,7 @@ AuditHostRootBridgeWindow (
 
                 if (DescriptorBase <= AMD_TARGET_BAR0_BASE &&
                     DescriptorEnd >= TargetEnd &&
+                    Address->AddrSpaceGranularity >= 64 &&
                     Address->AddrLen >= TargetLength &&
                     Address->AddrTranslationOffset == 0) {
                   TargetCovered = TRUE;
