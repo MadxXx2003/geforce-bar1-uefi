@@ -17,6 +17,7 @@
 #include <Library/BaseMemoryLib.h>
 #include "Bar1Log.h"
 #include "AmdGop.h"
+#include "AmdVbe.h"
 #include <Library/UefiLib.h>
 #include <Library/MemoryAllocationLib.h>
 
@@ -274,6 +275,7 @@ EFI_STATUS
 RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
 {
   EFI_STATUS Status;
+  EFI_STATUS VbeStatus;
   EFI_HANDLE *Handles;
   UINTN Count;
   UINTN I;
@@ -616,9 +618,17 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
       TxStatus = EFI_DEVICE_ERROR; goto Rollback;
     }
 
-    // Reconnect the exact Clover driver image that owned this controller.
-    // UEFI calls its Start(), which re-runs Clover's VBE discovery and creates
-    // a new GOP child using Clover's existing BiosVideoNew implementation.
+    // Probe the RX 570 legacy VBE ROM before any video driver is rebound.
+    // This is diagnostic-only: it does not change video mode or block the
+    // PCI transaction. A later project-owned GOP will use this same VBE path.
+    VbeStatus = ProbeAmdVbeModes(0x00000000E0000000ULL,
+                                 0x0000000010000000ULL,
+                                 AMD_TARGET_BAR0_BASE,
+                                 AMD_TARGET_BAR0_SIZE);
+    Bar1LogStatus(L"AMD VBE LFB discovery (diagnostic only)", VbeStatus);
+
+    // Temporary compatibility path: reconnect the existing Clover driver.
+    // Its GOP may still fall back to VGA; the standalone AMD GOP is separate.
     TxStatus = ConnectAmdGopDriver(&GopContext);
     if (EFI_ERROR(TxStatus)) {
       Bar1LogPrint(L"AMD GOP reconnect failed after BAR move: %r; checking for a partial child before rollback.\n", TxStatus);
