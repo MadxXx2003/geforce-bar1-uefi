@@ -13,6 +13,7 @@
 **/
 #include <Uefi.h>
 #include <Protocol/PciIo.h>
+#include <Protocol/GraphicsOutput.h>
 #include <Library/UefiBootServicesTableLib.h>
 #include <Library/BaseMemoryLib.h>
 #include "Bar1Log.h"
@@ -612,9 +613,41 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
       TxStatus = EFI_DEVICE_ERROR; goto Rollback;
     }
 
-    Bar1LogPrint(L"PCI TRANSACTION PASS: RX 570 BAR0=4GiB at 0x%016Lx, BAR2 at 0x%016Lx; PCI register readback passed. GOP usability is a separate, unverified result.\n",
+    Bar1LogPrint(L"PCI TRANSACTION PASS: RX 570 BAR0=4GiB at 0x%016Lx, BAR2 at 0x%016Lx; PCI register readback passed.\\n",
           AMD_TARGET_BAR0_BASE, AMD_TARGET_BAR2_BASE);
-    Bar1LogPrint(L"WARNING: Clover/Windows ACPI resource descriptions have not been rewritten; validate Windows enumeration before normal use.\n");
+
+    /*
+     * Clover may have loaded AmdRx570GopDxe.efi before this remap. Its
+     * DriverBinding declines the GPU while BAR0 is at the original address.
+     * Reconnect only this endpoint now so the resident driver gets another
+     * Supported()/Start() opportunity.
+     */
+    Bar1LogEvent(L"Requesting GOP driver connection on RX 570 after BAR relocation");
+    {
+      EFI_STATUS GopConnectStatus;
+      EFI_GRAPHICS_OUTPUT_PROTOCOL *Gop;
+      GopConnectStatus = gBS->ConnectController(Records[GpuIndex].Handle,
+                                                 NULL, NULL, TRUE);
+      Bar1LogStatus(L"RX 570 post-remap ConnectController", GopConnectStatus);
+      Gop = NULL;
+      if (!EFI_ERROR(gBS->OpenProtocol(Records[GpuIndex].Handle,
+                                       &gEfiGraphicsOutputProtocolGuid,
+                                       (VOID **)&Gop, ImageHandle, NULL,
+                                       EFI_OPEN_PROTOCOL_GET_PROTOCOL)) &&
+          Gop != NULL && Gop->Mode != NULL && Gop->Mode->Info != NULL) {
+        Bar1LogPrint(L"RX 570 GOP installed: mode=%u %ux%u framebuffer=0x%016Lx size=0x%Lx\\n",
+                     Gop->Mode->Mode,
+                     Gop->Mode->Info->HorizontalResolution,
+                     Gop->Mode->Info->VerticalResolution,
+                     Gop->Mode->FrameBufferBase,
+                     (UINT64)Gop->Mode->FrameBufferSize);
+        gBS->CloseProtocol(Records[GpuIndex].Handle,
+                           &gEfiGraphicsOutputProtocolGuid, ImageHandle, NULL);
+      } else {
+        Bar1LogEvent(L"RX 570 GOP not installed; ensure AmdRx570GopDxe.efi is enabled in Clover Drivers");
+      }
+    }
+    Bar1LogPrint(L"WARNING: Clover/Windows ACPI resource descriptions have not been rewritten; validate Windows enumeration before normal use.\\n");
     Status = EFI_SUCCESS;
     goto Exit;
 
