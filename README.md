@@ -1,11 +1,11 @@
 # GeForce BAR1 UEFI — AMD RX 570 / Clover branch
 
 This branch adds an AMD Polaris path for the XFX Radeon RX 570 (PCI ID
-`1002:67DF`) on the HP ZBook 17 G6, using Intel Root Port 7 (`00:07.0`, `8086:340E`).
+`1002:67DF`) in a Dell Precision T7500 with legacy BIOS firmware, using the RX 570 and Clover's UEFI environment.
 
 ## Execution environment
 
-The application is intended to be launched by **Clover**, which supplies the UEFI application environment. It does not assume DXE GCD services or native motherboard UEFI resource-allocation services are available to the application.
+The T7500 does not provide native UEFI. The application is intended to be launched by **Clover**, which supplies the UEFI application environment. It does not assume that DXE GCD services or native motherboard UEFI resource-allocation services exist.
 
 ## AMD path status
 
@@ -21,7 +21,7 @@ The AMD path is intentionally separate from the NVIDIA Turing implementation:
 - Does not disconnect, disable, or remove USB-C/UCSI functions.
 - Performs a narrowly scoped, reversible PCI transaction only when the
   discovered topology and original register values exactly match the captured
-  HP ZBook baseline: GPU 04:00.0 and upstream bridge 00:07.0.
+  T7500 baseline: GPU 04:00.0 and upstream bridge 00:07.0.
 - Performs a read-only global resource-conflict audit before any PCI write: enumerates every PCI function and its assigned memory BARs via `EFI_PCI_IO_PROTOCOL.GetBarAttributes`, checks other bridges' memory and prefetchable forwarding windows, and scans the complete UEFI physical memory map against the full proposed 64-bit aperture `0x300000000–0x4001FFFFF`.
 - Identifies the host root bridge that owns PCI `00:07.0` through `EFI_PCI_ROOT_BRIDGE_IO_PROTOCOL`, compares allocated QWORD memory windows from every root bridge for collisions, checks that the target root bridge covers the complete aperture, and rejects nonzero address-translation offsets. This is a read-only UEFI protocol query; it does not modify ACPI tables.
 - Logs only actual intersections with the target aperture, the historical Windows-conflict ranges, the reported D000-DFFF I/O range, a missing host root-bridge aperture, or an incomplete scan that makes safe allocation impossible; unrelated non-overlapping allocations are not dumped.
