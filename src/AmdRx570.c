@@ -1320,7 +1320,7 @@ AuditTargetApertureConflicts (
     // endpoint, so after programming validate the RX 570 directly above and
     // exclude its cached descriptors from the global overlap scan.
     //
-    if (Index == TargetGpuIndex) {
+    if (PostTransaction && Index == TargetGpuIndex) {
       continue;
     }
 
