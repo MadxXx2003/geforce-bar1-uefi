@@ -2119,12 +2119,22 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
     Bar1LogEvent(L"Clover GOP left connected; console output suppressed before BAR relocation");
     Bar1LogDisableConsole();
 
-    // Disable only the RX 570's memory decoding. Preserve I/O decode and
-    // every other command bit. The upstream bridge remains enabled.
+    // Quiesce endpoint and forwarding decode while resource windows
+    // and BARs are being changed. Preserve every command bit except Memory
+    // Space Enable; I/O decode and bus mastering are left unchanged.
     TxStatus = Write16(Gpu, PCI_CFG_COMMAND,
                        (UINT16)(GpuCmdStatus & 0xFFFFU) & (UINT16)~0x0002U);
     if (EFI_ERROR(TxStatus)) goto Rollback;
     TxStatus = Read32(Gpu, PCI_CFG_STATUS_COMMAND, &Verify);
+    if (EFI_ERROR(TxStatus) || (Verify & 0x0002U) != 0) {
+      TxStatus = EFI_DEVICE_ERROR;
+      goto Rollback;
+    }
+
+    TxStatus = Write16(Bridge, PCI_CFG_COMMAND,
+                       (UINT16)(BridgeCmdStatus & 0xFFFFU) & (UINT16)~0x0002U);
+    if (EFI_ERROR(TxStatus)) goto Rollback;
+    TxStatus = Read32(Bridge, PCI_CFG_COMMAND, &Verify);
     if (EFI_ERROR(TxStatus) || (Verify & 0x0002U) != 0) {
       TxStatus = EFI_DEVICE_ERROR;
       goto Rollback;
@@ -2214,8 +2224,14 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
                               AMD_TARGET_PREF_LIMIT_HI);
     if (EFI_ERROR(TxStatus)) goto Rollback;
 
-    // Restore the original GPU command register exactly, including status
-    // bits via the standard config-write semantics used by this platform.
+    // Restore bridge forwarding first, then re-enable the endpoint.
+    TxStatus = Write16(Bridge, PCI_CFG_COMMAND, (UINT16)BridgeCmdStatus);
+    if (EFI_ERROR(TxStatus)) goto Rollback;
+    if (EFI_ERROR(Read32(Bridge, PCI_CFG_COMMAND, &Verify)) ||
+        (Verify & 0xFFFFU) != (BridgeCmdStatus & 0xFFFFU)) {
+      TxStatus = EFI_DEVICE_ERROR; goto Rollback;
+    }
+
     TxStatus = Write16(Gpu, PCI_CFG_COMMAND, (UINT16)GpuCmdStatus);
     if (EFI_ERROR(TxStatus)) goto Rollback;
     if (EFI_ERROR(Read32(Gpu, PCI_CFG_STATUS_COMMAND, &Verify)) ||
@@ -2246,9 +2262,11 @@ RunAmdRx570Preflight(IN EFI_HANDLE ImageHandle)
 Rollback:
     Bar1LogPrint(L"TRANSACTION FAILURE: %r; attempting register rollback.\n", TxStatus);
     RollbackStatus = EFI_SUCCESS;
-    // Keep GPU memory decoding disabled during restoration.
+    // Keep both endpoint and forwarding decode disabled during restoration.
     if (EFI_ERROR(Write16(Gpu, PCI_CFG_COMMAND,
           (UINT16)(GpuCmdStatus & 0xFFFFU) & (UINT16)~0x0002U))) RollbackStatus = EFI_DEVICE_ERROR;
+    if (EFI_ERROR(Write16(Bridge, PCI_CFG_COMMAND,
+          (UINT16)(BridgeCmdStatus & 0xFFFFU) & (UINT16)~0x0002U))) RollbackStatus = EFI_DEVICE_ERROR;
     // Restore old size before restoring the old, smaller BAR0 address.
     if (EFI_ERROR(Write32(Gpu, RebarOffset + 4, OldRebarCtrl))) RollbackStatus = EFI_DEVICE_ERROR;
     if (EFI_ERROR(Write32(Gpu, PCI_CFG_BAR0 + 4, OldBar0High))) RollbackStatus = EFI_DEVICE_ERROR;
@@ -2263,7 +2281,13 @@ Rollback:
     if (EFI_ERROR(Write32(Bridge, PCI_CFG_PREF_BASE_UPPER, OldPrefBaseHi))) RollbackStatus = EFI_DEVICE_ERROR;
     if (EFI_ERROR(Write32(Bridge, PCI_CFG_PREF_LIMIT_UPPER, OldPrefLimitHi))) RollbackStatus = EFI_DEVICE_ERROR;
     if (EFI_ERROR(Write32(Bridge, PCI_CFG_PREF_WINDOW, OldPref))) RollbackStatus = EFI_DEVICE_ERROR;
-    if (EFI_ERROR(Write16(Gpu, PCI_CFG_COMMAND, (UINT16)GpuCmdStatus))) RollbackStatus = EFI_DEVICE_ERROR;
+    if (RollbackStatus == EFI_SUCCESS) {
+      if (EFI_ERROR(Write16(Bridge, PCI_CFG_COMMAND, (UINT16)BridgeCmdStatus))) RollbackStatus = EFI_DEVICE_ERROR;
+      if (RollbackStatus == EFI_SUCCESS &&
+          EFI_ERROR(Write16(Gpu, PCI_CFG_COMMAND, (UINT16)GpuCmdStatus))) {
+        RollbackStatus = EFI_DEVICE_ERROR;
+      }
+    }
 
     Bar1LogPrint(L"ROLLBACK %s\n", EFI_ERROR(RollbackStatus) ? L"FAILED - do not continue boot" : L"completed");
     Status = EFI_ERROR(RollbackStatus) ? EFI_ABORTED : TxStatus;
