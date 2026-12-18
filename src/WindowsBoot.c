@@ -23,7 +23,6 @@
 #include "WindowsBoot.h"
 #include "Bar1Log.h"
 
-#define LOAD_OPTION_ACTIVE  0x00000001U
 #define LOAD_OPTION_HEADER_SIZE  6U
 
 STATIC
