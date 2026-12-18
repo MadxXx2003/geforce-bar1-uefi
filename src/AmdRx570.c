@@ -1578,11 +1578,9 @@ AuditTargetApertureConflicts (
             Conflict = TRUE;
           }
         }
-      }
 
       FreePool(Resources);
     }
-
 
   }
 
