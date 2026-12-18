@@ -1538,10 +1538,11 @@ AuditTargetApertureConflicts (
             AMD_TARGET_BAR0_BASE,
             AMD_TARGET_APERTURE_END
             );
-          Conflict = TRUE;
+            Conflict = TRUE;
           }
-        } else if (PostTransaction &&
-                   Address->ResType == ACPI_ADDRESS_SPACE_TYPE_IO &&
+        }
+      } else if (PostTransaction &&
+                 Address->ResType == ACPI_ADDRESS_SPACE_TYPE_IO &&
                    Address->AddrLen != 0 &&
                    Address->AddrRangeMin <= MAX_UINT64 - (Address->AddrLen - 1)) {
           IsTargetDescendant = (TargetBusRangeValid &&
