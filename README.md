@@ -9,7 +9,7 @@ The T7500 does not provide native UEFI. The application is intended to be launch
 
 ## AMD path status
 
-The AMD path is intentionally separate from the NVIDIA Turing implementation:
+The AMD path is intentionally separate from the NVIDIA Turing implementatio:
 
 - Finds the RX 570 by PCI vendor/device ID rather than assuming a BDF.
 - Finds the closest enumerated upstream Type-1 PCI bridge from its bus range.
