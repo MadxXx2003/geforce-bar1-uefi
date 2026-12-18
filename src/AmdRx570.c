@@ -282,9 +282,12 @@ AuditHostRootBridgeWindow (
   UINT8 *Cursor;
   UINT16 DescriptorLength;
   UINTN Guard;
+  UINTN DescriptorOffset;
+  UINT8 DescriptorTag;
   EFI_ACPI_ADDRESS_SPACE_DESCRIPTOR *Address;
   BOOLEAN FoundTargetRoot;
   BOOLEAN TargetCovered;
+  BOOLEAN TargetRootListTerminated;
   BOOLEAN Conflict;
   BOOLEAN AuditIncomplete;
   BOOLEAN IsTargetRoot;
@@ -298,6 +301,7 @@ AuditHostRootBridgeWindow (
   RootCount = 0;
   FoundTargetRoot = FALSE;
   TargetCovered = FALSE;
+  TargetRootListTerminated = FALSE;
   Conflict = FALSE;
   AuditIncomplete = FALSE;
   if (TargetWindowCovered == NULL ||
@@ -392,21 +396,76 @@ AuditHostRootBridgeWindow (
     //
     Cursor = (UINT8 *)Resources;
     EndFound = FALSE;
+    DescriptorOffset = 0;
+    Bar1LogPrint(
+      L"ROOT RESOURCE LIST: segment=%u target=%u buffer=%p firstTag=0x%02x.\n",
+      RootIo->SegmentNumber,
+      IsTargetRoot,
+      Resources,
+      *Cursor
+      );
     for (Guard = 0; Guard < 256; Guard++) {
-      if (*Cursor == ACPI_END_TAG_DESCRIPTOR) {
+      DescriptorTag = *Cursor;
+      if (DescriptorTag == ACPI_END_TAG_DESCRIPTOR) {
         EndFound = TRUE;
+        if (IsTargetRoot) {
+          TargetRootListTerminated = TRUE;
+        }
+        Bar1LogPrint(
+          L"ROOT RESOURCE END TAG: segment=%u offset=0x%lx descriptors=%u checksum=0x%02x.\n",
+          RootIo->SegmentNumber,
+          DescriptorOffset,
+          Guard,
+          Cursor[1]
+          );
         break;
       }
 
-      if ((*Cursor & 0x80U) != 0) {
+      if ((DescriptorTag & 0x80U) != 0) {
         DescriptorLength = (UINT16)(Cursor[1] | ((UINT16)Cursor[2] << 8));
-        if (*Cursor == ACPI_QWORD_ADDRESS_SPACE_DESCRIPTOR) {
+        Bar1LogPrint(
+          L"ROOT RESOURCE DESC: segment=%u index=%u offset=0x%lx large tag=0x%02x length=%u.\n",
+          RootIo->SegmentNumber,
+          Guard,
+          DescriptorOffset,
+          DescriptorTag,
+          DescriptorLength
+          );
+        if (DescriptorLength == 0) {
+          Bar1LogPrint(
+            L"ROOT RESOURCE PARSE ERROR: zero-length large descriptor at segment=%u offset=0x%lx tag=0x%02x.\n",
+            RootIo->SegmentNumber,
+            DescriptorOffset,
+            DescriptorTag
+            );
+          AuditIncomplete = TRUE;
+          break;
+        }
+        if (DescriptorTag == ACPI_QWORD_ADDRESS_SPACE_DESCRIPTOR) {
           if (DescriptorLength != sizeof(EFI_ACPI_ADDRESS_SPACE_DESCRIPTOR) - 3) {
+            Bar1LogPrint(
+              L"ROOT RESOURCE PARSE ERROR: QWORD descriptor length=%u expected=%u at segment=%u offset=0x%lx.\n",
+              DescriptorLength,
+              sizeof(EFI_ACPI_ADDRESS_SPACE_DESCRIPTOR) - 3,
+              RootIo->SegmentNumber,
+              DescriptorOffset
+              );
             AuditIncomplete = TRUE;
             break;
           }
 
           Address = (EFI_ACPI_ADDRESS_SPACE_DESCRIPTOR *)Cursor;
+          Bar1LogPrint(
+            L"ROOT RESOURCE QWORD: segment=%u type=%u granularity=%u min=0x%016Lx max=0x%016Lx translation=0x%016Lx length=0x%016Lx flags=0x%02x.\n",
+            RootIo->SegmentNumber,
+            Address->ResType,
+            Address->AddrSpaceGranularity,
+            Address->AddrRangeMin,
+            Address->AddrRangeMax,
+            Address->AddrTranslationOffset,
+            Address->AddrLen,
+            Address->SpecificFlag
+            );
           if (Address->ResType == ACPI_ADDRESS_SPACE_TYPE_MEM) {
             DescriptorBase = Address->AddrRangeMin;
             DescriptorEnd = Address->AddrRangeMax;
@@ -491,15 +550,29 @@ AuditHostRootBridgeWindow (
         }
 
         Cursor += 3 + DescriptorLength;
+        DescriptorOffset += 3 + DescriptorLength;
       } else {
-        Cursor += 1 + (*Cursor & 0x07U);
+        DescriptorLength = (UINT16)(DescriptorTag & 0x07U);
+        Bar1LogPrint(
+          L"ROOT RESOURCE DESC: segment=%u index=%u offset=0x%lx small tag=0x%02x payloadLength=%u.\n",
+          RootIo->SegmentNumber,
+          Guard,
+          DescriptorOffset,
+          DescriptorTag,
+          DescriptorLength
+          );
+        Cursor += 1 + DescriptorLength;
+        DescriptorOffset += 1 + DescriptorLength;
       }
     }
 
     if (!EndFound) {
       Bar1LogPrint (
-        L"RESOURCE AUDIT INCOMPLETE: malformed or unterminated root-bridge resource descriptor list for segment %u.\n",
-        RootIo->SegmentNumber
+        L"RESOURCE AUDIT INCOMPLETE: root-bridge descriptor parsing stopped without EndTag; segment=%u offset=0x%lx lastTag=0x%02x descriptors=%u (limit=256).\n",
+        RootIo->SegmentNumber,
+        DescriptorOffset,
+        DescriptorTag,
+        Guard
         );
       AuditIncomplete = TRUE;
     }
@@ -517,9 +590,14 @@ AuditHostRootBridgeWindow (
   if (!FoundTargetRoot) {
     Bar1LogPrint (L"RESOURCE AUDIT INCOMPLETE: could not identify the host root bridge containing PCI 00:07.0.\n");
     AuditIncomplete = TRUE;
+  } else if (!TargetRootListTerminated) {
+    Bar1LogPrint(
+      L"RESOURCE AUDIT INCOMPLETE: target root bridge resource list did not reach a valid EndTag; aperture coverage is unknown, not absent.\n"
+      );
+    AuditIncomplete = TRUE;
   } else if (!TargetCovered) {
     Bar1LogPrint (
-      L"BLOCKER ROOT BRIDGE APERTURE: host bridge resources do not contain the complete target range [0x%016Lx-0x%016Lx]; programming 00:07.0 alone cannot make this range allocatable.\n",
+      L"BLOCKER ROOT BRIDGE APERTURE: successfully parsed target host-bridge resources do not contain the complete target range [0x%016Lx-0x%016Lx]; programming 00:07.0 alone cannot make this range allocatable.\n",
       AMD_TARGET_BAR0_BASE,
       TargetEnd
       );
@@ -1396,6 +1474,47 @@ AuditTargetApertureConflicts (
                                       &Resources
                                       );
       if (Status == EFI_UNSUPPORTED) {
+        UINT32 RawBarUpper;
+        UINT32 BarType;
+        RawBarUpper = 0;
+        BarType = ((RawBar & 1U) != 0) ? 1U : ((RawBar >> 1) & 0x3U);
+        if ((RawBar & 1U) == 0 && RawBar != 0 &&
+            RawBar != 0xFFFFFFFFU && BarType == PCI_BAR_MEM_TYPE_64) {
+          EFI_STATUS UpperStatus;
+          UpperStatus = Read32(
+                          Records[Index].PciIo,
+                          0x10 + ((Bar + 1) * 4),
+                          &RawBarUpper
+                          );
+          Bar1LogPrint(
+            L"BAR INVENTORY DIAGNOSTIC: %04x:%02x:%02x.%x BAR%u rawLow=0x%08x rawHigh=0x%08x upperRead=%r type=64-bit-memory GetBarAttributes=%r supports=0x%lx resources=%p.\n",
+            Records[Index].Segment,
+            Records[Index].Bus,
+            Records[Index].Device,
+            Records[Index].Function,
+            Bar,
+            RawBar,
+            RawBarUpper,
+            UpperStatus,
+            Status,
+            Supports,
+            Resources
+            );
+        } else {
+          Bar1LogPrint(
+            L"BAR INVENTORY DIAGNOSTIC: %04x:%02x:%02x.%x BAR%u raw=0x%08x type=%u GetBarAttributes=%r supports=0x%lx resources=%p.\n",
+            Records[Index].Segment,
+            Records[Index].Bus,
+            Records[Index].Device,
+            Records[Index].Function,
+            Bar,
+            RawBar,
+            BarType,
+            Status,
+            Supports,
+            Resources
+            );
+        }
         //
         // Unsupported is normal for an absent BAR. It is not safe to treat
         // a nonzero memory BAR as absent: that would make the global scan
