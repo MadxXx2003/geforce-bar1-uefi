@@ -412,7 +412,7 @@ AuditHostRootBridgeWindow (
           TargetRootListTerminated = TRUE;
         }
         Bar1LogPrint(
-          L"ROOT RESOURCE END TAG: segment=%u offset=0x%lx descriptors=%u checksum=0x%02x.\n",
+          L"ROOT RESOURCE END TAG: segment=%u offset=0x%lx descriptors=%lu checksum=0x%02x.\n",
           RootIo->SegmentNumber,
           DescriptorOffset,
           Guard,
@@ -424,7 +424,7 @@ AuditHostRootBridgeWindow (
       if ((DescriptorTag & 0x80U) != 0) {
         DescriptorLength = (UINT16)(Cursor[1] | ((UINT16)Cursor[2] << 8));
         Bar1LogPrint(
-          L"ROOT RESOURCE DESC: segment=%u index=%u offset=0x%lx large tag=0x%02x length=%u.\n",
+          L"ROOT RESOURCE DESC: segment=%u index=%lu offset=0x%lx large tag=0x%02x length=%u.\n",
           RootIo->SegmentNumber,
           Guard,
           DescriptorOffset,
@@ -456,7 +456,7 @@ AuditHostRootBridgeWindow (
 
           Address = (EFI_ACPI_ADDRESS_SPACE_DESCRIPTOR *)Cursor;
           Bar1LogPrint(
-            L"ROOT RESOURCE QWORD: segment=%u type=%u granularity=%u min=0x%016Lx max=0x%016Lx translation=0x%016Lx length=0x%016Lx flags=0x%02x.\n",
+            L"ROOT RESOURCE QWORD: segment=%u type=%u granularity=0x%016Lx min=0x%016Lx max=0x%016Lx translation=0x%016Lx length=0x%016Lx flags=0x%02x.\n",
             RootIo->SegmentNumber,
             Address->ResType,
             Address->AddrSpaceGranularity,
@@ -554,7 +554,7 @@ AuditHostRootBridgeWindow (
       } else {
         DescriptorLength = (UINT16)(DescriptorTag & 0x07U);
         Bar1LogPrint(
-          L"ROOT RESOURCE DESC: segment=%u index=%u offset=0x%lx small tag=0x%02x payloadLength=%u.\n",
+          L"ROOT RESOURCE DESC: segment=%u index=%lu offset=0x%lx small tag=0x%02x payloadLength=%u.\n",
           RootIo->SegmentNumber,
           Guard,
           DescriptorOffset,
