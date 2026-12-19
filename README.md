@@ -36,6 +36,8 @@ encoding for this 6-GiB window.
   and audio BAR0, then programs only Root Port 7's three resource windows.
 - Reads back the registers and checks the complete target map before
   restoring endpoint memory decoding.
+- Verifies GPU/audio memory decoding is disabled before BAR changes and
+  verifies both endpoint command registers are restored after the transaction.
 - Attempts rollback on failure. If rollback fails, do not chainboot; power
   cycle and inspect the PCI state.
 - Does not modify other bridges/devices, ACPI tables, root-bridge _CRS,
