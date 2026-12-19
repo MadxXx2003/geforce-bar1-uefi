@@ -68,7 +68,7 @@ STATIC EFI_STATUS FindPrivateRsdp(OUT CONST UINT8 **RsdpBytes, OUT UINTN *RsdpLe
     EFI_CONFIGURATION_TABLE *Entry = &gST->ConfigurationTable[Index];
     if (CompareGuid(&Entry->VendorGuid, &gEfiAcpi20TableGuid)) {
       Acpi20 = (CONST UINT8 *)Entry->VendorTable;
-    } else if (CompareGuid(&Entry->VendorGuid, &gEfiAcpiTableGuid)) {
+    } else if (CompareGuid(&Entry->VendorGuid, &gEfiAcpi10TableGuid)) {
       Acpi10 = (CONST UINT8 *)Entry->VendorTable;
     }
   }
