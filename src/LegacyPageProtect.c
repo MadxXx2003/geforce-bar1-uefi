@@ -79,6 +79,7 @@ WalkIdentity(
       OffsetMask = PT_2M_SIZE - 1;
       Physical = (EntryValue & PT_ADDR_2M) | (VirtualAddress & OffsetMask);
       Leaf->Entry = Entry;
+      Leaf->TableAddress = TableAddress;
       Leaf->Level = Level;
       Leaf->Translation = Physical;
       Leaf->Writable = Writable;
@@ -190,7 +191,8 @@ SplitTwoMegabytePage(IN PT_LEAF *Leaf)
   if (Leaf == NULL || Leaf->Entry == NULL || Leaf->Level != 2) {
     return EFI_INVALID_PARAMETER;
   }
-  if (!Leaf->Writable) return EFI_ACCESS_DENIED;
+  Status = CheckWritableTablePage(Leaf->TableAddress);
+  if (EFI_ERROR(Status)) return Status;
 
   OldEntry = *Leaf->Entry;
   if ((OldEntry & (PT_PRESENT | PT_LARGE)) != (PT_PRESENT | PT_LARGE)) {
