@@ -125,7 +125,6 @@ STATIC EFI_STATUS InstallPrivateRoot(VOID) {
   EFI_PHYSICAL_ADDRESS Allocation = 0, MaxAddress = 0xFFFFFFFFULL;
   UINTN EntryCount, XsdtLength, RsdtCount, RsdtLength;
   UINTN NewEntryCount = 0, NewRsdtCount = 0;
-  UINTN DroppedAmlXsdt = 0, DroppedAmlRsdt = 0;
   UINTN FadtLength, DsdtLength, TotalBytes, Pages;
   UINTN RsdpOffset, XsdtOffset, RsdtOffset, FadtOffset, DsdtOffset;
   UINTN I, FadtIndex = MAX_UINTN, RsdtFadtIndex = MAX_UINTN;
