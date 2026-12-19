@@ -94,18 +94,18 @@ jobs:
           expected = {
               0x148: "88 0D 00 01 0D 03 00 00 00 D0 FF DF 00 00 00 10",
               0x158: "87 17 00 00 0D 01 00 00 00 00 00 00 00 DC FF FF 0F DC 00 00 00 00 00 00 10 00",
-              0x170: "8A 2B 00 00 0D 09 00 00 00 00 00 00 00 00 00 00 00 00 03 00 00 00 FF FF FF 7F 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 80 01 00 00 00",
+              0x172: "8A 2B 00 00 0D 09 00 00 00 00 00 00 00 00 00 00 00 00 03 00 00 00 FF FF FF 7F 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 80 01 00 00 00",
           }
           for offset, encoded in expected.items():
               wanted = bytes.fromhex(encoded)
               if data[offset:offset + len(wanted)] != wanted:
                   raise SystemExit(f"FAIL: resource descriptor at MEMP+0x{offset:X} differs")
 
-          if int.from_bytes(data[0x17F:0x187], "little") != 0x300000000:
+          if int.from_bytes(data[0x180:0x188], "little") != 0x300000000:
               raise SystemExit("FAIL: QWordMemory minimum is not 0x300000000")
-          if int.from_bytes(data[0x187:0x18F], "little") != 0x47FFFFFFF:
+          if int.from_bytes(data[0x188:0x190], "little") != 0x47FFFFFFF:
               raise SystemExit("FAIL: QWordMemory maximum is not 0x47FFFFFFF")
-          if int.from_bytes(data[0x197:0x19F], "little") != 0x18000000:
+          if int.from_bytes(data[0x198:0x1A0], "little") != 0x180000000:
               raise SystemExit("FAIL: QWordMemory length is not 0x18000000")
           if data[0x1A0:0x1A2] != bytes((0x79, 0x00)):
               raise SystemExit("FAIL: resource-template EndTag missing")
