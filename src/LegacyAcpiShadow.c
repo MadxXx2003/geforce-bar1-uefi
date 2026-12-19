@@ -72,6 +72,10 @@ EFI_STATUS EFIAPI LegacyAcpiShadowInstall(VOID) {
     return EFI_COMPROMISED_DATA;
   }
   EbdaBase = (EFI_PHYSICAL_ADDRESS)EbdaSegment << 4;
+  if (EbdaBase < 0x80000 || EbdaBase + EBDA_SCAN_LENGTH > 0xA0000) {
+    Bar1LogPrint(L"LEGACY SHADOW: EBDA scan range crosses conventional-memory boundary (%016lx).\\n", EbdaBase);
+    return EFI_COMPROMISED_DATA;
+  }
   EbdaPage = EbdaBase & ~(EFI_PAGE_SIZE - 1);
   EbdaOffset = (UINTN)(EbdaBase - EbdaPage);
   EbdaPages = EFI_SIZE_TO_PAGES(EbdaOffset + EBDA_SCAN_LENGTH);
