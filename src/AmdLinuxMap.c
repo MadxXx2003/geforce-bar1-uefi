@@ -356,6 +356,17 @@ RunAmdLinuxMapTransaction(IN EFI_HANDLE ImageHandle)
   Changed = TRUE;
   Status = MapWrite16(Audio.Io, CFG_COMMAND, (UINT16)(Old.AudioCommand & ~PCI_COMMAND_MEMORY));
   if (EFI_ERROR(Status)) goto Rollback;
+  {
+    UINT16 CommandCheck;
+    Status = MapRead16(Gpu.Io, CFG_COMMAND, &CommandCheck);
+    if (EFI_ERROR(Status) || (CommandCheck & PCI_COMMAND_MEMORY) != 0) {
+      Status = EFI_DEVICE_ERROR; goto Rollback;
+    }
+    Status = MapRead16(Audio.Io, CFG_COMMAND, &CommandCheck);
+    if (EFI_ERROR(Status) || (CommandCheck & PCI_COMMAND_MEMORY) != 0) {
+      Status = EFI_DEVICE_ERROR; goto Rollback;
+    }
+  }
 
   // ReBAR selector 12 is 4 GiB. Preserve all other control bits.
   NewCtrl = (Old.RebarControl & ~(REBAR_SIZE_MASK << REBAR_SIZE_SHIFT)) |
@@ -398,6 +409,17 @@ RunAmdLinuxMapTransaction(IN EFI_HANDLE ImageHandle)
   if (EFI_ERROR(Status)) goto Rollback;
   Status = MapWrite16(Gpu.Io, CFG_COMMAND, Old.GpuCommand);
   if (EFI_ERROR(Status)) goto Rollback;
+  {
+    UINT16 CommandCheck;
+    Status = MapRead16(Audio.Io, CFG_COMMAND, &CommandCheck);
+    if (EFI_ERROR(Status) || CommandCheck != Old.AudioCommand) {
+      Status = EFI_DEVICE_ERROR; goto Rollback;
+    }
+    Status = MapRead16(Gpu.Io, CFG_COMMAND, &CommandCheck);
+    if (EFI_ERROR(Status) || CommandCheck != Old.GpuCommand) {
+      Status = EFI_DEVICE_ERROR; goto Rollback;
+    }
+  }
   Bar1LogPrint(L"PASS: Linux-equivalent Root Port 7 + RX 570 + HDMI audio map programmed and read back.\n");
   Bar1LogPrint(L"NOTE: ACPI _CRS and Clover root-bridge descriptors are not changed by this transaction.\n");
   Status = EFI_SUCCESS;
