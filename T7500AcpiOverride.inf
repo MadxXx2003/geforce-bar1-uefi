@@ -12,6 +12,7 @@
 
 [Sources]
   src/T7500AcpiOverride.c
+  src/Bar1Log.c
 
 [Packages]
   MdePkg/MdePkg.dec
@@ -21,7 +22,12 @@
   UefiBootServicesTableLib
   UefiLib
   BaseMemoryLib
+  PrintLib
   MemoryAllocationLib
+
+[Protocols]
+  gEfiLoadedImageProtocolGuid
+  gEfiSimpleFileSystemProtocolGuid
 
 [Guids]
   gEfiAcpiTableGuid
