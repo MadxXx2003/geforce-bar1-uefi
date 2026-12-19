@@ -11,7 +11,8 @@ Experimental UEFI applications for the Dell Precision T7500 (legacy BIOS; Clover
 1. `GeForceBar1Uefi.efi` performs the guarded Root Port 3 / RX 570 / HDMI-audio PCI configuration transaction.
 2. Only after that succeeds, it loads `\EFI\T7500\T7500AcpiOverride.efi` from the same filesystem.
 3. The ACPI app validates the embedded DSDT AML, clones the firmware RSDP/XSDT/RSDT/FADT, redirects both FADT DSDT pointers to the embedded DSDT, replaces the FADT pointer in both root tables, recalculates checksums, and installs the private ACPI roots.
-4. The child returns to Clover. The parent does not chainload Windows.
+4. The ACPI child logs the original and replacement ACPI roots, verifies the live EFI configuration-table pointers, cloned FADT entry, both FADT DSDT pointers, and table checksums, then returns to the parent.
+5. The parent searches all EFI Simple File System handles for `\\EFI\\Microsoft\\Boot\\bootmgfw.efi` and starts Windows Boot Manager directly. If the ACPI stage fails, Windows boot is suppressed.
 
 ## DSDT change
 
@@ -33,4 +34,4 @@ Place both EFI files on a FAT volume visible to Clover:
     \EFI\T7500\GeForceBar1Uefi.efi
     \EFI\T7500\T7500AcpiOverride.efi
 
-Run the parent app from Clover, review both logs, then return to Clover and select Windows manually. Keep the original firmware ACPI path and a recovery boot option available.
+Run the parent app from Clover. Both stages append diagnostics to `bar1-log.txt` on the parent application volume. A successful ACPI self-check triggers direct Windows Boot Manager chainloading; if it returns, the log records the status and control returns to Clover. Keep the original firmware ACPI path and a recovery boot option available.
