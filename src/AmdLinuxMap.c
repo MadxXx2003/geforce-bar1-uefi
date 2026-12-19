@@ -36,14 +36,14 @@
 #define GPU_BAR2_BASE          0x0000000400000000ULL
 #define GPU_BAR2_SIZE          0x0000000000200000ULL
 #define GPU_BAR4_IO            0x0000DC01U
-#define GPU_BAR5_BASE          0x00000000DC000000ULL
+#define GPU_BAR5_BASE          0x00000000F7CC0000ULL
 #define GPU_BAR5_SIZE          0x0000000000040000ULL
-#define AUDIO_BAR0_BASE        0x00000000DC040000ULL
+#define AUDIO_BAR0_BASE        0x00000000F7CBC000ULL
 #define AUDIO_BAR0_SIZE        0x0000000000004000ULL
 
 #define BRIDGE_IO_WINDOW       0x0000D0D0U
 #define BRIDGE_IO_UPPER        0x00000000U
-#define BRIDGE_MEM_WINDOW      0xDC00DC00U
+#define BRIDGE_MEM_WINDOW      0xF7D0F7C0U
 #define BRIDGE_PREF_WINDOW     0x7FF10001U
 #define BRIDGE_PREF_BASE_HI    0x00000003U
 #define BRIDGE_PREF_LIMIT_HI   0x00000004U
@@ -347,8 +347,8 @@ RunAmdLinuxMapTransaction(IN EFI_HANDLE ImageHandle)
     Status = EFI_COMPROMISED_DATA; goto Done;
   }
   Bar1LogPrint(L"Baseline validated. Existing bridge I/O/non-prefetch windows captured for rollback.\n");
-  Bar1LogPrint(L"Target: I/O D000-DFFF; NP DC000000-DC0FFFFF; PREF 300000000-47FFFFFFF.\n");
-  Bar1LogPrint(L"Target BARs: GPU BAR0 4GiB@300000000 BAR2 2MiB@400000000 BAR4 DC00 BAR5 DC000000; audio BAR0 DC040000.\n");
+  Bar1LogPrint(L"Target: I/O D000-DFFF; NP F7C00000-F7DFFFFF; PREF 300000000-47FFFFFFF.\n");
+  Bar1LogPrint(L"Target BARs: GPU BAR0 4GiB@300000000 BAR2 2MiB@400000000 BAR4 DC00 BAR5 F7CC0000; audio BAR0 F7CBC000.\n");
 
   // Disable memory decoding on both endpoint functions before moving any BAR.
   Status = MapWrite16(Gpu.Io, CFG_COMMAND, (UINT16)(Old.GpuCommand & ~PCI_COMMAND_MEMORY));
@@ -368,7 +368,7 @@ RunAmdLinuxMapTransaction(IN EFI_HANDLE ImageHandle)
   Status = MapWrite32(Gpu.Io, 0x1C, 4); if (EFI_ERROR(Status)) goto Rollback;
   Status = MapWrite32(Gpu.Io, 0x18, 0x0000000C); if (EFI_ERROR(Status)) goto Rollback;
 
-  // Move the non-prefetchable endpoint apertures into the 1-MiB NP window.
+  // Move the non-prefetchable endpoint apertures into Linux's 2-MiB NP window.
   Status = MapWrite32(Gpu.Io, 0x24, (UINT32)GPU_BAR5_BASE); if (EFI_ERROR(Status)) goto Rollback;
   // Audio BAR0 is a 64-bit non-prefetchable BAR (attribute nibble 0x4);
   // BAR1 is its upper dword and must be programmed as part of the pair.
@@ -376,6 +376,8 @@ RunAmdLinuxMapTransaction(IN EFI_HANDLE ImageHandle)
   Status = MapWrite32(Audio.Io, 0x10, (UINT32)AUDIO_BAR0_BASE | 0x4U); if (EFI_ERROR(Status)) goto Rollback;
 
   // Program only Root Port 7. Keep I/O upper dwords explicit for auditability.
+  // Linux's resource file places the 2-MiB non-prefetchable bridge window at
+  // F7C00000-F7DFFFFF (register encoding F7D0F7C0), containing both BARs.
   Status = MapWrite32(Bridge.Io, CFG_IO_UPPER, BRIDGE_IO_UPPER); if (EFI_ERROR(Status)) goto Rollback;
   Status = MapWrite32(Bridge.Io, CFG_IO_WINDOW, BRIDGE_IO_WINDOW); if (EFI_ERROR(Status)) goto Rollback;
   Status = MapWrite32(Bridge.Io, CFG_MEM_WINDOW, BRIDGE_MEM_WINDOW); if (EFI_ERROR(Status)) goto Rollback;
