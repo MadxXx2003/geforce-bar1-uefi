@@ -26,6 +26,7 @@ typedef struct {
   UINTN Level;
   UINT64 Translation;
   BOOLEAN Writable;
+  UINT64 TableAddress;
 } PT_LEAF;
 
 STATIC UINTN
@@ -67,6 +68,7 @@ WalkIdentity(
       OffsetMask = PT_1G_SIZE - 1;
       Physical = (EntryValue & PT_ADDR_1G) | (VirtualAddress & OffsetMask);
       Leaf->Entry = Entry;
+      Leaf->TableAddress = TableAddress;
       Leaf->Level = Level;
       Leaf->Translation = Physical;
       Leaf->Writable = Writable;
@@ -96,6 +98,20 @@ WalkIdentity(
   }
 
   return EFI_UNSUPPORTED;
+}
+
+STATIC EFI_STATUS
+CheckWritableTablePage(IN UINT64 TableAddress)
+{
+  PT_LEAF Mapping;
+  EFI_STATUS Status;
+
+  Status = WalkIdentity(TableAddress, &Mapping);
+  if (EFI_ERROR(Status)) return Status;
+  if (Mapping.Translation != TableAddress || !Mapping.Writable) {
+    return EFI_ACCESS_DENIED;
+  }
+  return EFI_SUCCESS;
 }
 
 STATIC EFI_STATUS
@@ -135,7 +151,8 @@ SplitOneGigabytePage(IN PT_LEAF *Leaf)
   if (Leaf == NULL || Leaf->Entry == NULL || Leaf->Level != 3) {
     return EFI_INVALID_PARAMETER;
   }
-  if (!Leaf->Writable) return EFI_ACCESS_DENIED;
+  Status = CheckWritableTablePage(Leaf->TableAddress);
+  if (EFI_ERROR(Status)) return Status;
 
   OldEntry = *Leaf->Entry;
   if ((OldEntry & (PT_PRESENT | PT_LARGE)) != (PT_PRESENT | PT_LARGE)) {
@@ -274,9 +291,11 @@ LegacyProtectIdentityRange(
         if (EFI_ERROR(Status)) return Status;
         continue;
       }
-      if (Leaf.Level != 1 || Leaf.Entry == NULL || !Leaf.Writable) {
-        return EFI_ACCESS_DENIED;
+      if (Leaf.Level != 1 || Leaf.Entry == NULL) {
+        return EFI_COMPROMISED_DATA;
       }
+      Status = CheckWritableTablePage(Leaf.TableAddress);
+      if (EFI_ERROR(Status)) return Status;
 
       EntryValue = *Leaf.Entry;
       if ((EntryValue & PT_PRESENT) == 0) {
