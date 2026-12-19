@@ -140,7 +140,8 @@ STATIC EFI_STATUS ProtectLegacyAcpiDiscoveryMemory(VOID) {
   UINT64 EbdaScanLength;
   UINT16 EbdaSegment;
   UINTN EbdaCandidates = 0, BiosCandidates = 0;
-  BOOLEAN EbdaMapped = FALSE, EbdaWritable = FALSE;\n  BOOLEAN BiosMapped = FALSE, BiosWritable = FALSE, BdaMapped = FALSE, BdaWritable = FALSE;
+  BOOLEAN EbdaMapped = FALSE, EbdaWritable = FALSE;
+  BOOLEAN BiosMapped = FALSE, BiosWritable = FALSE, BdaMapped = FALSE, BdaWritable = FALSE;
 
   Status = gBS->LocateProtocol(&gEfiMemoryAttributeProtocolGuid, NULL,
                                (VOID **)&MemoryAttribute);
