@@ -35,6 +35,29 @@ STATIC EFI_STATUS AllocateShadow(IN UINTN Pages, OUT EFI_PHYSICAL_ADDRESS *Addre
   *Address = Maximum; return EFI_SUCCESS;
 }
 
+/* Windows may scan the whole EBDA/BIOS range and accept an RSDP
+ * found after the first candidate. Invalidate every copied firmware
+ * signature before placing our private RSDP at the scan-range start. */
+STATIC UINTN InvalidateRsdpSignatures(
+  IN OUT UINT8 *Buffer,
+  IN UINTN StartOffset,
+  IN UINTN ScanLength
+  )
+{
+  STATIC CONST CHAR8 InvalidSignature[8] = { 'X', 'S', 'D', ' ', 'P', 'T', 'R', ' ' };
+  UINTN Offset;
+  UINTN Count = 0;
+
+  if (Buffer == NULL || StartOffset > ScanLength) return 0;
+  for (Offset = StartOffset; Offset <= ScanLength && ScanLength - Offset >= 8; Offset += 16) {
+    if (CompareMem(Buffer + Offset, "RSD PTR ", 8) == 0) {
+      CopyMem(Buffer + Offset, InvalidSignature, sizeof(InvalidSignature));
+      ++Count;
+    }
+  }
+  return Count;
+}
+
 STATIC EFI_STATUS FindPrivateRsdp(OUT CONST UINT8 **RsdpBytes, OUT UINTN *RsdpLength) {
   UINTN Index;
   if (RsdpBytes == NULL || RsdpLength == NULL) return EFI_INVALID_PARAMETER;
@@ -60,6 +83,7 @@ EFI_STATUS EFIAPI LegacyAcpiShadowInstall(VOID) {
   UINTN EbdaPages, BiosPages, EbdaOffset, RsdpLength;
   UINT64 EbdaLength; BOOLEAN Mapped, Writable;
   CONST UINT8 *PrivateRsdp; UINT8 *EbdaCopy, *BiosCopy;
+  UINTN EbdaInvalidated, BiosInvalidated;
 
   Status = LegacyInspectIdentityRange(0, EFI_PAGE_SIZE, &Mapped, &Writable);
   if (EFI_ERROR(Status) || !Mapped) {
@@ -108,7 +132,16 @@ EFI_STATUS EFIAPI LegacyAcpiShadowInstall(VOID) {
   BiosCopy = (UINT8 *)(UINTN)BiosShadow;
   CopyMem(EbdaCopy, (VOID *)(UINTN)EbdaPage, (UINTN)EbdaLength);
   CopyMem(BiosCopy, (VOID *)(UINTN)LEGACY_BIOS_BASE, (UINTN)LEGACY_BIOS_LENGTH);
-  // RSDP starts at 16-byte aligned scan positions in both legacy search areas.
+
+  // Retire every old RSDP signature in both copied scan ranges. If even one
+  // old signature survives later in the BIOS window, Windows may follow its
+  // original FADT and DSDT instead of our replacement chain.
+  EbdaInvalidated = InvalidateRsdpSignatures(EbdaCopy, EbdaOffset,
+                                               EbdaOffset + EBDA_SCAN_LENGTH);
+  BiosInvalidated = InvalidateRsdpSignatures(BiosCopy, 0,
+                                               (UINTN)LEGACY_BIOS_LENGTH);
+
+  // Publish our private root pointer at the first legal scan position.
   CopyMem(EbdaCopy + EbdaOffset, (VOID *)PrivateRsdp, RsdpLength);
   CopyMem(BiosCopy, (VOID *)PrivateRsdp, RsdpLength);
   if (Checksum8(EbdaCopy + EbdaOffset, RsdpLength) != 0 ||
@@ -132,6 +165,8 @@ EFI_STATUS EFIAPI LegacyAcpiShadowInstall(VOID) {
                EbdaPage, EbdaPage + EbdaLength - 1, EbdaShadow, (UINT32)EbdaPages);
   Bar1LogPrint(L"LEGACY SHADOW: BIOS E0000-FFFFF => %016lx (%u pages).\n",
                BiosShadow, (UINT32)BiosPages);
-  Bar1LogEvent(L"LEGACY ACPI shadow active; private RSDP mirrored into both legacy scan windows");
+  Bar1LogPrint(L"LEGACY SHADOW: invalidated %u EBDA and %u BIOS RSDP signatures.\\n",
+               (UINT32)EbdaInvalidated, (UINT32)BiosInvalidated);
+  Bar1LogEvent(L"LEGACY ACPI shadow active; old RSDP signatures retired from both scan windows");
   return EFI_SUCCESS;
 }
