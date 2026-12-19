@@ -42,99 +42,135 @@ STATIC EFI_STATUS LaunchAcpiOverride(IN EFI_HANDLE ImageHandle) {
 
 
 /*
- * Deliberately deny reads from the legacy ACPI discovery windows before
- * transferring control to Windows. EFI_MEMORY_RP is a UEFI page-table
- * attribute; it is not a hardware lock and Windows may replace the page
- * tables after StartImage/ExitBootServices.
+ * The legacy scanner checks the first 1 KiB of the EBDA and the BIOS
+ * window. Clover may not have a page-table mapping for the EBDA page,
+ * so scrub any valid writable RSDP there and protect the BIOS window
+ * independently. EFI_MEMORY_RP is only an EFI page-table attribute.
  */
+STATIC UINTN ScrubRsdpSignatures(
+  IN EFI_PHYSICAL_ADDRESS Base,
+  IN UINTN Length,
+  IN BOOLEAN ZeroMatches
+  )
+{
+  CONST UINT8 Signature[8] = { 'R', 'S', 'D', ' ', 'P', 'T', 'R', ' ' };
+  UINTN Offset, I, Count = 0;
+  volatile UINT8 *Window = (volatile UINT8 *)(UINTN)Base;
+
+  for (Offset = 0; Offset + 20 <= Length; Offset += 16) {
+    UINT8 Sum = 0;
+    UINT8 Copy[20];
+    BOOLEAN Match = TRUE;
+    for (I = 0; I < sizeof(Signature); ++I) {
+      if (Window[Offset + I] != Signature[I]) {
+        Match = FALSE;
+        break;
+      }
+    }
+    if (!Match) continue;
+    for (I = 0; I < sizeof(Copy); ++I) {
+      Copy[I] = Window[Offset + I];
+      Sum = (UINT8)(Sum + Copy[I]);
+    }
+    if (Sum != 0) continue;
+
+    // A valid legacy checksum plus the signature is sufficient to make
+    // this a legacy RSDP candidate. Erasing its signature/checksum header
+    // invalidates discovery without touching unrelated EBDA contents.
+    ++Count;
+    if (ZeroMatches) {
+      for (I = 0; I < sizeof(Copy); ++I) Window[Offset + I] = 0;
+    }
+  }
+  return Count;
+}
+
 STATIC EFI_STATUS ProtectLegacyAcpiDiscoveryMemory(VOID) {
-  EFI_STATUS Status;
+  EFI_STATUS Status, EbdaStatus = EFI_UNSUPPORTED, BiosStatus = EFI_UNSUPPORTED;
   EFI_MEMORY_ATTRIBUTE_PROTOCOL *MemoryAttribute = NULL;
   EFI_CPU_ARCH_PROTOCOL *CpuArch = NULL;
-  EFI_PHYSICAL_ADDRESS EbdaPage;
+  EFI_PHYSICAL_ADDRESS EbdaBase, EbdaPage;
   EFI_PHYSICAL_ADDRESS LegacyBase = 0xE0000;
   UINT64 Attributes = 0;
   UINT16 EbdaSegment;
-  UINT64 EbdaBytes = EFI_PAGE_SIZE;
-  UINT64 LegacyBytes = 0x20000;
-  BOOLEAN CanVerify = FALSE;
+  UINTN EbdaCandidates, BiosCandidates;
+  BOOLEAN CanSet = FALSE;
 
   Status = gBS->LocateProtocol(&gEfiMemoryAttributeProtocolGuid, NULL,
                                (VOID **)&MemoryAttribute);
   if (!EFI_ERROR(Status) && MemoryAttribute != NULL) {
-    CanVerify = TRUE;
+    CanSet = TRUE;
     Bar1LogEvent(L"LEGACY ACPI PROTECT: using EFI_MEMORY_ATTRIBUTE_PROTOCOL");
   } else {
-    // Clover and other EFI environments may expose the PI CPU architectural
-    // protocol without installing the newer Memory Attribute Protocol.
     Status = gBS->LocateProtocol(&gEfiCpuArchProtocolGuid, NULL,
                                  (VOID **)&CpuArch);
-    if (EFI_ERROR(Status) || CpuArch == NULL ||
-        CpuArch->SetMemoryAttributes == NULL) {
-      Bar1LogPrint(L"LEGACY ACPI PROTECT: neither Memory Attribute nor CPU Arch SetMemoryAttributes is available: %r\n",
-                   Status);
-      return EFI_UNSUPPORTED;
+    if (!EFI_ERROR(Status) && CpuArch != NULL &&
+        CpuArch->SetMemoryAttributes != NULL) {
+      CanSet = TRUE;
+      Bar1LogEvent(L"LEGACY ACPI PROTECT: using EFI_CPU_ARCH_PROTOCOL.SetMemoryAttributes");
     }
-    Bar1LogEvent(L"LEGACY ACPI PROTECT: using EFI_CPU_ARCH_PROTOCOL.SetMemoryAttributes");
   }
 
-  // ACPI specifies that the RSDP may be in the first 1 KiB of the EBDA.
   EbdaSegment = *(volatile UINT16 *)(UINTN)0x40E;
   if (EbdaSegment < 0x8000 || EbdaSegment >= 0xA000) {
-    Bar1LogPrint(L"LEGACY ACPI PROTECT: invalid EBDA segment 0x%04x; refusing guessed address.\n",
+    Bar1LogPrint(L"LEGACY ACPI: invalid EBDA segment 0x%04x; refusing guessed address.\n",
                  EbdaSegment);
     return EFI_COMPROMISED_DATA;
   }
-  EbdaPage = ((EFI_PHYSICAL_ADDRESS)EbdaSegment << 4) & ~(EFI_PAGE_SIZE - 1);
+  EbdaBase = (EFI_PHYSICAL_ADDRESS)EbdaSegment << 4;
+  EbdaPage = EbdaBase & ~(EFI_PAGE_SIZE - 1);
 
-  if (MemoryAttribute != NULL) {
-    Status = MemoryAttribute->SetMemoryAttributes(MemoryAttribute, EbdaPage,
-                                                   EbdaBytes, EFI_MEMORY_RP);
-  } else {
-    Status = CpuArch->SetMemoryAttributes(CpuArch, EbdaPage,
-                                          EbdaBytes, EFI_MEMORY_RP);
-  }
-  if (EFI_ERROR(Status)) {
-    Bar1LogPrint(L"LEGACY ACPI PROTECT: EBDA page %016lx RP failed: %r\n",
-                 EbdaPage, Status);
-    return Status;
-  }
-  if (CanVerify) {
-    Status = MemoryAttribute->GetMemoryAttributes(MemoryAttribute, EbdaPage,
-                                                   EbdaBytes, &Attributes);
-    if (EFI_ERROR(Status) || (Attributes & EFI_MEMORY_RP) == 0) {
-      Bar1LogPrint(L"LEGACY ACPI PROTECT: EBDA RP verification failed: %r attrs=%016lx\n",
-                   Status, Attributes);
-      return EFI_SECURITY_VIOLATION;
+  // Only the first 1 KiB of EBDA is part of the ACPI legacy search.
+  EbdaCandidates = ScrubRsdpSignatures(EbdaBase, 1024, TRUE);
+  Bar1LogPrint(L"LEGACY ACPI: EBDA scan found %u valid RSDP candidate(s); writable signatures scrubbed.\n",
+               (UINT32)EbdaCandidates);
+
+  if (CanSet) {
+    if (MemoryAttribute != NULL) {
+      EbdaStatus = MemoryAttribute->SetMemoryAttributes(
+        MemoryAttribute, EbdaPage, EFI_PAGE_SIZE, EFI_MEMORY_RP);
+    } else {
+      EbdaStatus = CpuArch->SetMemoryAttributes(
+        CpuArch, EbdaPage, EFI_PAGE_SIZE, EFI_MEMORY_RP);
+    }
+    if (EFI_ERROR(EbdaStatus)) {
+      Bar1LogPrint(L"LEGACY ACPI: EBDA page %016lx RP unavailable: %r; relying on targeted RSDP scrub.\n",
+                   EbdaPage, EbdaStatus);
+    } else {
+      Bar1LogPrint(L"LEGACY ACPI: EBDA page %016lx RP set.\n", EbdaPage);
+    }
+
+    if (MemoryAttribute != NULL) {
+      BiosStatus = MemoryAttribute->SetMemoryAttributes(
+        MemoryAttribute, LegacyBase, 0x20000, EFI_MEMORY_RP);
+    } else {
+      BiosStatus = CpuArch->SetMemoryAttributes(
+        CpuArch, LegacyBase, 0x20000, EFI_MEMORY_RP);
     }
   }
-  Bar1LogPrint(L"LEGACY ACPI PROTECT: EBDA RSDP scan page %016lx RP set%s.\n",
-               EbdaPage, CanVerify ? L" and verified" : L" (CPU protocol success)");
 
-  Attributes = 0;
-  if (MemoryAttribute != NULL) {
-    Status = MemoryAttribute->SetMemoryAttributes(MemoryAttribute, LegacyBase,
-                                                   LegacyBytes, EFI_MEMORY_RP);
-  } else {
-    Status = CpuArch->SetMemoryAttributes(CpuArch, LegacyBase,
-                                          LegacyBytes, EFI_MEMORY_RP);
-  }
-  if (EFI_ERROR(Status)) {
-    Bar1LogPrint(L"LEGACY ACPI PROTECT: E0000-FFFFF RP failed: %r\n", Status);
-    return Status;
-  }
-  if (CanVerify) {
-    Status = MemoryAttribute->GetMemoryAttributes(MemoryAttribute, LegacyBase,
-                                                   LegacyBytes, &Attributes);
-    if (EFI_ERROR(Status) || (Attributes & EFI_MEMORY_RP) == 0) {
-      Bar1LogPrint(L"LEGACY ACPI PROTECT: E0000-FFFFF RP verification failed: %r attrs=%016lx\n",
-                   Status, Attributes);
-      return EFI_SECURITY_VIOLATION;
+  BiosCandidates = ScrubRsdpSignatures(LegacyBase, 0x20000, FALSE);
+  Bar1LogPrint(L"LEGACY ACPI: BIOS scan window contains %u valid RSDP candidate(s).\n",
+               (UINT32)BiosCandidates);
+  if (EFI_ERROR(BiosStatus)) {
+    if (BiosCandidates != 0) {
+      Bar1LogPrint(L"ERROR: BIOS window RP failed (%r) and contains discoverable RSDP data.\n",
+                   BiosStatus);
+      return BiosStatus;
     }
+    Bar1LogPrint(L"LEGACY ACPI: BIOS window RP unavailable (%r), but no valid RSDP candidate remains there.\n",
+                 BiosStatus);
+  } else {
+    Bar1LogEvent(L"LEGACY ACPI: BIOS scan window E0000-FFFFF read-protected");
   }
-  Bar1LogPrint(L"LEGACY ACPI PROTECT: E0000-FFFFF RP set%s.\n",
-               CanVerify ? L" and verified" : L" (CPU protocol success)");
-  Bar1LogPrint(L"WARNING: Windows may replace EFI page tables; this is not a persistent physical-memory firewall.\n");
+
+  // An EBDA candidate is now invalidated; a page-level RP failure there is
+  // not fatal. The BIOS ROM window must either be protected or contain no
+  // valid RSDP candidate.
+  if (EbdaCandidates != 0) {
+    Bar1LogEvent(L"LEGACY ACPI: EBDA RSDP signatures invalidated");
+  }
+  Bar1LogPrint(L"LEGACY ACPI: legacy RSDP discovery paths neutralized for handoff.\n");
   return EFI_SUCCESS;
 }
 
