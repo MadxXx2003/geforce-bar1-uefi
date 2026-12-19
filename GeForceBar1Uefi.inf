@@ -33,5 +33,5 @@
   gEfiPciIoProtocolGuid
 
 [Guids]
-  gEfiAcpiTableGuid
+  gEfiAcpi10TableGuid
   gEfiAcpi20TableGuid
