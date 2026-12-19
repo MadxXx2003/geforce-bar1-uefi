@@ -17,6 +17,10 @@ RunAmdRx570Transaction(IN EFI_HANDLE ImageHandle);
 
 EFI_STATUS
 EFIAPI
+RunAmdLinuxMapTransaction(IN EFI_HANDLE ImageHandle);
+
+EFI_STATUS
+EFIAPI
 UefiMain(
   IN EFI_HANDLE ImageHandle,
   IN EFI_SYSTEM_TABLE *SystemTable
@@ -29,13 +33,13 @@ UefiMain(
   if (EFI_ERROR(Status)) {
     Print(L"WARNING: Could not initialize log file: %r\n", Status);
   } else {
-    Bar1LogEvent(L"AMD RX 570 Clover UEFI application started");
+    Bar1LogEvent(L"T7500 Linux PCI resource-map emulation started");
   }
 
-  Print(L"AMD RX 570 / Dell Precision T7500 / Clover path\n");
+  Print(L"T7500 Linux PCI resource-map emulation / Clover path\n");
   Print(L"This build contains no NVIDIA BAR1/VSEC or USB-C/UCSI transaction.\n");
 
-  Status = RunAmdRx570Transaction(ImageHandle);
+  Status = RunAmdLinuxMapTransaction(ImageHandle);
   if (EFI_ERROR(Status)) {
     Bar1LogPrint(L"AMD PCI remap transaction failed: %r\n", Status);
     Bar1LogStatus(L"AMD RX 570 transaction failed", Status);
