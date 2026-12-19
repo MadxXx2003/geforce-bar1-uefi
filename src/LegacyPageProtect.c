@@ -89,6 +89,7 @@ WalkIdentity(
     if (Level == 1) {
       Physical = (EntryValue & PT_ADDR_4K) | (VirtualAddress & (EFI_PAGE_SIZE - 1));
       Leaf->Entry = Entry;
+      Leaf->TableAddress = TableAddress;
       Leaf->Level = Level;
       Leaf->Translation = Physical;
       Leaf->Writable = Writable;
