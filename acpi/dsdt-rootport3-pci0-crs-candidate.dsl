@@ -640,7 +640,7 @@ DefinitionBlock ("", "DSDT", 1, "DELL", "dt_ex", 0x00001000)
         Device (AMW0)
         {
             Mutex (WMIX, 0x01)
-            Name (_HID, "*pnp0c14")  // _HID: Hardware ID
+            Name (_HID, "PNP0C14")  // _HID: Hardware ID
             Name (_UID, Zero)  // _UID: Unique ID
             Method (STBY, 3, NotSerialized)
             {
@@ -4595,7 +4595,7 @@ DefinitionBlock ("", "DSDT", 1, "DELL", "dt_ex", 0x00001000)
 
     Device (_SB.PCI0.WMI1)
     {
-        Name (_HID, "pnp0c14")  // _HID: Hardware ID
+        Name (_HID, "PNP0C14")  // _HID: Hardware ID
         Name (_UID, "MXM2")  // _UID: Unique ID
         Name (_WDG, Buffer (0x14)
         {
@@ -6664,7 +6664,7 @@ DefinitionBlock ("", "DSDT", 1, "DELL", "dt_ex", 0x00001000)
             {
                 If (GTPM ())
                 {
-                    Return (Zero)
+                    Return (Buffer (0x02) { 0x79, 0x00 })
                 }
 
                 If (GCTP ())
@@ -6678,7 +6678,7 @@ DefinitionBlock ("", "DSDT", 1, "DELL", "dt_ex", 0x00001000)
                 }
                 Else
                 {
-                    Return (Zero)
+                    Return (Buffer (0x02) { 0x79, 0x00 })
                 }
             }
 
@@ -7233,7 +7233,7 @@ DefinitionBlock ("", "DSDT", 1, "DELL", "dt_ex", 0x00001000)
                 }
                 Else
                 {
-                    Return (Zero)
+                    Return (Buffer (0x02) { 0x79, 0x00 })
                 }
             }
         }
