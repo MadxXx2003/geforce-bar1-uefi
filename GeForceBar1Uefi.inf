@@ -13,6 +13,7 @@
   src/Bar1Log.c
   src/AmdLinuxMap.c
   src/LegacyPageProtect.c
+  src/LegacyAcpiShadow.c
 [Packages]
   MdePkg/MdePkg.dec
 [LibraryClasses]
