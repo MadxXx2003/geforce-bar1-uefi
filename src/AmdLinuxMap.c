@@ -55,7 +55,7 @@ typedef struct {
 } MAP_PCI;
 
 typedef struct {
-  UINT16 GpuCommand, AudioCommand;
+  UINT16 GpuCommand, AudioCommand, BridgeCommand;
   UINT32 Bar0Lo, Bar0Hi, Bar2Lo, Bar2Hi, Bar4, Bar5;
   UINT32 AudioBar0;
   UINT32 RebarControl;
@@ -181,6 +181,7 @@ MapSnapshot(MAP_PCI *Gpu, MAP_PCI *Audio, MAP_PCI *Bridge,
   EFI_STATUS St;
   if (EFI_ERROR(MapRead16(Gpu->Io, CFG_COMMAND, &S->GpuCommand)) ||
       EFI_ERROR(MapRead16(Audio->Io, CFG_COMMAND, &S->AudioCommand)) ||
+      EFI_ERROR(MapRead16(Bridge->Io, CFG_COMMAND, &S->BridgeCommand)) ||
       EFI_ERROR(MapRead32(Gpu->Io, 0x10, &S->Bar0Lo)) ||
       EFI_ERROR(MapRead32(Gpu->Io, 0x14, &S->Bar0Hi)) ||
       EFI_ERROR(MapRead32(Gpu->Io, 0x18, &S->Bar2Lo)) ||
@@ -207,9 +208,10 @@ MapVerify(MAP_PCI *Gpu, MAP_PCI *Audio, MAP_PCI *Bridge,
 {
   EFI_STATUS S;
   UINT32 V, Buses;
+  UINT16 BridgeCommand;
 #define CHECK32(I,O,M,E,L) do { \
   S = MapRead32((I),(O),&V); \
-  Bar1LogPrint(L"MAP VERIFY %-24s got=%08x expected=%08x mask=%08x %s\\n", \
+  Bar1LogPrint(L"MAP VERIFY %-24s got=%08x expected=%08x mask=%08x %s\n", \
     (L),(V),(E),(M),(!EFI_ERROR(S) && ((V)&(M))==((E)&(M)))?L"PASS":L"FAIL"); \
   if (EFI_ERROR(S) || ((V)&(M))!=((E)&(M))) return EFI_DEVICE_ERROR; \
 } while (0)
@@ -227,9 +229,11 @@ MapVerify(MAP_PCI *Gpu, MAP_PCI *Audio, MAP_PCI *Bridge,
   CHECK32(Bridge->Io, CFG_PREF_WINDOW, 0xFFF1FFF1U, BRIDGE_PREF_WINDOW, L"Bridge prefetch window");
   CHECK32(Bridge->Io, CFG_PREF_BASE_UPPER, 0xFFFFFFFFU, BRIDGE_PREF_BASE_HI, L"Bridge pref base upper");
   CHECK32(Bridge->Io, CFG_PREF_LIMIT_UPPER, 0xFFFFFFFFU, BRIDGE_PREF_LIMIT_HI, L"Bridge pref limit upper");
+  S = MapRead16(Bridge->Io, CFG_COMMAND, &BridgeCommand);
+  if (EFI_ERROR(S) || (BridgeCommand & 0x0003U) != 0x0003U) return EFI_DEVICE_ERROR;
   S = MapRead32(Bridge->Io, CFG_BUS_NUMBERS, &Buses);
   if (EFI_ERROR(S) || (Buses & 0x00FFFFFFU) != BRIDGE_BUSES) return EFI_DEVICE_ERROR;
-  Bar1LogPrint(L"MAP VERIFY Root Port 7 bus numbers got=%08x expected=%08x %s\\n",
+  Bar1LogPrint(L"MAP VERIFY Root Port 7 bus numbers got=%08x expected=%08x %s\n",
                Buses, BRIDGE_BUSES, L"PASS");
 #undef CHECK32
   return EFI_SUCCESS;
@@ -254,6 +258,7 @@ MapRollback(MAP_PCI *Gpu, MAP_PCI *Audio, MAP_PCI *Bridge,
   TRY(MapWrite32(Bridge->Io, CFG_PREF_BASE_UPPER, S->PrefBaseHi));
   TRY(MapWrite32(Bridge->Io, CFG_PREF_LIMIT_UPPER, S->PrefLimitHi));
   TRY(MapWrite32(Bridge->Io, CFG_PREF_WINDOW, S->PrefWindow));
+  TRY(MapWrite16(Bridge->Io, CFG_COMMAND, S->BridgeCommand));
   TRY(MapWrite16(Audio->Io, CFG_COMMAND, S->AudioCommand));
   TRY(MapWrite16(Gpu->Io, CFG_COMMAND, S->GpuCommand));
 #undef TRY
@@ -272,8 +277,8 @@ RunAmdLinuxMapTransaction(IN EFI_HANDLE ImageHandle)
 
   ZeroMem(&Gpu, sizeof(Gpu)); ZeroMem(&Audio, sizeof(Audio));
   ZeroMem(&Bridge, sizeof(Bridge)); ZeroMem(&Old, sizeof(Old));
-  Bar1LogPrint(L"\\n=== T7500 LINUX PCI RESOURCE MAP EMULATION ===\\n");
-  Bar1LogPrint(L"Scope: 00:07.0 -> 04:00.0 RX 570 + 04:00.1 HDMI audio only\\n");
+  Bar1LogPrint(L"\n=== T7500 LINUX PCI RESOURCE MAP EMULATION ===\n");
+  Bar1LogPrint(L"Scope: 00:07.0 -> 04:00.0 RX 570 + 04:00.1 HDMI audio only\n");
 
   Status = MapFindFunction(ImageHandle, 0, 7, 0, &Bridge); if (EFI_ERROR(Status)) goto Done;
   Status = MapFindFunction(ImageHandle, 4, 0, 0, &Gpu); if (EFI_ERROR(Status)) goto Done;
@@ -307,7 +312,7 @@ RunAmdLinuxMapTransaction(IN EFI_HANDLE ImageHandle)
     Old.PrefBaseHi == BRIDGE_PREF_BASE_HI && Old.PrefLimitHi == BRIDGE_PREF_LIMIT_HI;
   if (AlreadyTarget) {
     Status = MapVerify(&Gpu, &Audio, &Bridge, RebarOff, Old.RebarControl);
-    Bar1LogPrint(L"Target Linux resource map already present; no writes required.\\n");
+    Bar1LogPrint(L"Target Linux resource map already present; no writes required.\n");
     goto Done;
   }
 
@@ -320,12 +325,12 @@ RunAmdLinuxMapTransaction(IN EFI_HANDLE ImageHandle)
       Old.PrefWindow != 0xF011E001U ||
       Old.PrefBaseHi != 0 || Old.PrefLimitHi != 0 ||
       Old.Bar5 != 0xF7CC0000U || Old.AudioBar0 != 0xF7CBC000U) {
-    Bar1LogPrint(L"ABORT: current endpoint BAR/ReBAR or prefetch state differs from captured baseline. No writes made.\\n");
+    Bar1LogPrint(L"ABORT: current endpoint BAR/ReBAR or prefetch state differs from captured baseline. No writes made.\n");
     Status = EFI_COMPROMISED_DATA; goto Done;
   }
-  Bar1LogPrint(L"Baseline validated. Existing bridge I/O/non-prefetch windows captured for rollback.\\n");
-  Bar1LogPrint(L"Target: I/O D000-DFFF; NP DC000000-DC0FFFFF; PREF 300000000-47FFFFFFF.\\n");
-  Bar1LogPrint(L"Target BARs: GPU BAR0 4GiB@300000000 BAR2 2MiB@400000000 BAR4 DC00 BAR5 DC000000; audio BAR0 DC040000.\\n");
+  Bar1LogPrint(L"Baseline validated. Existing bridge I/O/non-prefetch windows captured for rollback.\n");
+  Bar1LogPrint(L"Target: I/O D000-DFFF; NP DC000000-DC0FFFFF; PREF 300000000-47FFFFFFF.\n");
+  Bar1LogPrint(L"Target BARs: GPU BAR0 4GiB@300000000 BAR2 2MiB@400000000 BAR4 DC00 BAR5 DC000000; audio BAR0 DC040000.\n");
 
   // Disable memory decoding on both endpoint functions before moving any BAR.
   Status = MapWrite16(Gpu.Io, CFG_COMMAND, (UINT16)(Old.GpuCommand & ~PCI_COMMAND_MEMORY));
@@ -359,6 +364,8 @@ RunAmdLinuxMapTransaction(IN EFI_HANDLE ImageHandle)
   Status = MapWrite32(Bridge.Io, CFG_PREF_LIMIT_UPPER, BRIDGE_PREF_LIMIT_HI); if (EFI_ERROR(Status)) goto Rollback;
   Status = MapWrite32(Bridge.Io, CFG_PREF_WINDOW, BRIDGE_PREF_WINDOW); if (EFI_ERROR(Status)) goto Rollback;
 
+  Status = MapWrite16(Bridge.Io, CFG_COMMAND, (UINT16)(Old.BridgeCommand | 0x0003U));
+  if (EFI_ERROR(Status)) goto Rollback;
   Status = MapVerify(&Gpu, &Audio, &Bridge, RebarOff, NewCtrl);
   if (EFI_ERROR(Status)) goto Rollback;
 
@@ -368,20 +375,20 @@ RunAmdLinuxMapTransaction(IN EFI_HANDLE ImageHandle)
   if (EFI_ERROR(Status)) goto Rollback;
   Status = MapWrite16(Gpu.Io, CFG_COMMAND, Old.GpuCommand);
   if (EFI_ERROR(Status)) goto Rollback;
-  Bar1LogPrint(L"PASS: Linux-equivalent Root Port 7 + RX 570 + HDMI audio map programmed and read back.\\n");
-  Bar1LogPrint(L"NOTE: ACPI _CRS and Clover root-bridge descriptors are not changed by this transaction.\\n");
+  Bar1LogPrint(L"PASS: Linux-equivalent Root Port 7 + RX 570 + HDMI audio map programmed and read back.\n");
+  Bar1LogPrint(L"NOTE: ACPI _CRS and Clover root-bridge descriptors are not changed by this transaction.\n");
   Status = EFI_SUCCESS;
   goto Done;
 
 Rollback:
-  Bar1LogPrint(L"TRANSACTION FAILED (%r); restoring captured endpoint BARs, bridge windows and command registers.\\n", Status);
+  Bar1LogPrint(L"TRANSACTION FAILED (%r); restoring captured endpoint BARs, bridge windows and command registers.\n", Status);
   if (Changed) {
     Rollback = MapRollback(&Gpu, &Audio, &Bridge, RebarOff, &Old);
     if (EFI_ERROR(Rollback)) {
-      Bar1LogPrint(L"ROLLBACK FAILED. Do not chainboot; power-cycle and inspect PCI state.\\n");
+      Bar1LogPrint(L"ROLLBACK FAILED. Do not chainboot; power-cycle and inspect PCI state.\n");
       Status = EFI_ABORTED;
     } else {
-      Bar1LogPrint(L"Rollback completed.\\n");
+      Bar1LogPrint(L"Rollback completed.\n");
     }
   }
 Done:
