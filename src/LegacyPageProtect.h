@@ -22,4 +22,12 @@ LegacyProtectIdentityRange(
   OUT UINTN *AlreadyAbsentPages
   );
 
+
+EFI_STATUS
+EFIAPI
+LegacyRemapIdentityRange(
+  IN EFI_PHYSICAL_ADDRESS Base,
+  IN UINT64 Length,
+  IN EFI_PHYSICAL_ADDRESS ShadowBase
+  );
 #endif
