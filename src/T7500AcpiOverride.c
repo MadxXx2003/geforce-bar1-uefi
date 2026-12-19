@@ -356,8 +356,9 @@ STATIC EFI_STATUS InstallPrivateRoot(VOID) {
         NewFadt, (UINT32)FadtLength);
   Bar1LogPrint(L"Private XSDT=%p entries=%u; RSDT=%p entries=%u.\n",
         NewXsdt, (UINT32)NewEntryCount, NewRsdt, (UINT32)NewRsdtCount);
-  Bar1LogPrint(L"ACPI ROOT: preserved all %u XSDT and %u RSDT entries; redirected FADT and any direct DSDT entries.\n",
-        (UINT32)EntryCount, (UINT32)RsdtCount);
+  Bar1LogPrint(L"ACPI ROOT: preserved %u XSDT/%u RSDT entries; redirected FADT plus %u/%u direct DSDT entries.\n",
+        (UINT32)EntryCount, (UINT32)RsdtCount,
+        (UINT32)XsdtDsdtCount, (UINT32)RsdtDsdtCount);
   Bar1LogPrint(L"Unmodified firmware tables remain advertised; cloned FADT retains original FACS pointers.\n");
 
   Status = gBS->InstallConfigurationTable(&gEfiAcpi20TableGuid, NewRsdp);
