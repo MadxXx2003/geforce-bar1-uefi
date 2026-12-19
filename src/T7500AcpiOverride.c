@@ -67,6 +67,37 @@ STATIC BOOLEAN ChecksumValid(CONST VOID *Buffer, UINTN Length) {
 // Destructive isolation mode: the private roots advertise only our cloned
 // FADT, whose DSDT pointers lead to our embedded DSDT. Every original table
 // other than the FADT is omitted, including APIC/MCFG/HPET/SSDT/PSDT.
+typedef struct {
+  EFI_PHYSICAL_ADDRESS Address;
+  UINTN Length;
+} T7500_OLD_RANGE;
+
+#define ACPI_MAX_ZERO_RANGES (ACPI_MAX_TABLES * 2 + 8)
+#define ACPI_MAX_ZERO_LENGTH (1024U * 1024U)
+
+STATIC VOID AddOldRange(T7500_OLD_RANGE *Ranges, UINTN *Count,
+                        EFI_PHYSICAL_ADDRESS Address, UINTN Length) {
+  UINTN I;
+  if (Address == 0 || Length == 0 || Length > ACPI_MAX_ZERO_LENGTH) return;
+  for (I = 0; I < *Count; ++I) {
+    if (Ranges[I].Address == Address) return;
+  }
+  if (*Count < ACPI_MAX_ZERO_RANGES) {
+    Ranges[*Count].Address = Address;
+    Ranges[*Count].Length = Length;
+    ++(*Count);
+  }
+}
+
+STATIC UINTN ZeroOriginalAcpiRanges(T7500_OLD_RANGE *Ranges, UINTN Count) {
+  UINTN I, Wiped = 0;
+  for (I = 0; I < Count; ++I) {
+    ZeroMem((VOID *)(UINTN)Ranges[I].Address, Ranges[I].Length);
+    ++Wiped;
+  }
+  return Wiped;
+}
+
 STATIC BOOLEAN IsFirmwareAmlTable(CONST T7500_ACPI_HEADER *Table) {
   return Table->Signature != ACPI_SIG_FADT;
 }
@@ -104,6 +135,10 @@ STATIC EFI_STATUS InstallPrivateRoot(VOID) {
   EFI_STATUS Status;
   UINTN FadtCount = 0, RsdtFadtCount = 0;
   UINT64 OldDsdtAddress = 0;
+  T7500_OLD_RANGE OldRanges[ACPI_MAX_ZERO_RANGES];
+  UINTN OldRangeCount = 0, OldRangesWiped = 0;
+  UINT32 OldFacs32 = 0;
+  UINT64 OldFacs64 = 0;
   UINT32 Dsdt32;
   UINT64 Dsdt64;
 
@@ -425,7 +460,57 @@ STATIC EFI_STATUS InstallPrivateRoot(VOID) {
     Bar1LogPrint(L"VERIFY: private XSDT/RSDT each contain only the cloned FADT; no original ACPI table is advertised.\n");
     Bar1LogPrint(L"VERIFY: cloned FADT DSDT and X_DSDT both point to embedded DSDT=%p.\n", NewDsdt);
   }
-  Bar1LogPrint(L"PASS: EFI configuration tables now advertise the private Root Port 3 DSDT.\n");
+
+  // Collect every original object while the original roots and FADT are
+  // still readable. Duplicate addresses across XSDT/RSDT are collapsed.
+  for (I = 0; I < EntryCount; ++I) {
+    T7500_ACPI_HEADER *Table = (T7500_ACPI_HEADER *)(UINTN)OldEntries[I];
+    if (Table != NULL && Table->Length >= sizeof(T7500_ACPI_HEADER) &&
+        Table->Length <= ACPI_MAX_ZERO_LENGTH) {
+      AddOldRange(OldRanges, &OldRangeCount, OldEntries[I], Table->Length);
+    }
+  }
+  for (I = 0; I < RsdtCount; ++I) {
+    T7500_ACPI_HEADER *Table = (T7500_ACPI_HEADER *)(UINTN)OldRsdtEntries[I];
+    if (Table != NULL && Table->Length >= sizeof(T7500_ACPI_HEADER) &&
+        Table->Length <= ACPI_MAX_ZERO_LENGTH) {
+      AddOldRange(OldRanges, &OldRangeCount, OldRsdtEntries[I], Table->Length);
+    }
+  }
+  {
+    T7500_ACPI_HEADER *OldDsdt = (T7500_ACPI_HEADER *)(UINTN)OldDsdtAddress;
+    if (OldDsdt->Signature == ACPI_SIG_DSDT &&
+        OldDsdt->Length >= sizeof(T7500_ACPI_HEADER) &&
+        OldDsdt->Length <= ACPI_MAX_ZERO_LENGTH) {
+      AddOldRange(OldRanges, &OldRangeCount, OldDsdtAddress, OldDsdt->Length);
+    } else {
+      Bar1LogPrint(L"WARNING: original DSDT at %016lx has invalid header; not zeroed.\n", OldDsdtAddress);
+    }
+  }
+
+  CopyMem(&OldFacs32, (UINT8 *)OldFadt + FADT_FIRMWARE_CTRL_OFFSET, sizeof(OldFacs32));
+  CopyMem(&OldFacs64, (UINT8 *)OldFadt + FADT_X_FIRMWARE_CTRL_OFFSET, sizeof(OldFacs64));
+  {
+    EFI_PHYSICAL_ADDRESS FacsAddress = (OldFacs64 != 0) ? OldFacs64 : OldFacs32;
+    if (FacsAddress != 0) {
+      UINT32 FacsLength = *(UINT32 *)(UINTN)(FacsAddress + sizeof(UINT32));
+      if (*(UINT32 *)(UINTN)FacsAddress == SIGNATURE_32('F','A','C','S') &&
+          FacsLength >= 64 && FacsLength <= ACPI_MAX_ZERO_LENGTH) {
+        AddOldRange(OldRanges, &OldRangeCount, FacsAddress, FacsLength);
+      } else {
+        Bar1LogPrint(L"WARNING: original FACS at %016lx has invalid signature/length; not zeroed.\n", FacsAddress);
+      }
+    }
+  }
+  AddOldRange(OldRanges, &OldRangeCount, (EFI_PHYSICAL_ADDRESS)(UINTN)OldXsdt, OldXsdt->Length);
+  AddOldRange(OldRanges, &OldRangeCount, (EFI_PHYSICAL_ADDRESS)(UINTN)OldRsdt, OldRsdt->Length);
+  AddOldRange(OldRanges, &OldRangeCount, (EFI_PHYSICAL_ADDRESS)(UINTN)OldRsdp, OldRsdp->Length);
+
+  // Table payloads are wiped before the roots, and the original RSDP last.
+  OldRangesWiped = ZeroOriginalAcpiRanges(OldRanges, OldRangeCount);
+  Bar1LogPrint(L"DESTRUCTIVE ACPI WIPE: zeroed %u original ACPI ranges (tables, FACS if valid, roots, RSDP); replacement tables preserved.\n",
+               (UINT32)OldRangesWiped);
+  Bar1LogPrint(L"PASS: private Root Port 3 DSDT installed and original ACPI structures zeroed.\n");
   return EFI_SUCCESS;
 }
 
