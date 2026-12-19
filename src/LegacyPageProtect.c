@@ -282,6 +282,9 @@ LegacyProtectIdentityRange(
     for (;;) {
       Status = WalkIdentity(Address, &Leaf);
       if (Status == EFI_NO_MAPPING) {
+        // Flush even pre-existing/protocol-created non-present mappings so
+        // no stale translation survives on the current processor.
+        AsmInvlpg((VOID *)(UINTN)Address);
         ++Absent;
         break;
       }
