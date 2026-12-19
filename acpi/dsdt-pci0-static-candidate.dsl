@@ -3100,38 +3100,6 @@ DefinitionBlock ("", "DSDT", 1, "DELL", "dt_ex", 0x00001000)
                     Return (Local0)
                 }
             }
-            /*
-             * Root bridge resources for active Root Port 3 / RX 570.
-             * Bus 00-1F and the legacy windows preserve the PCI0 topology;
-             * the 12-18 GiB prefetchable aperture matches the Linux target map.
-             * PCI7 (the separate root bridge) remains untouched.
-             */
-            Method (_CRS, 0, NotSerialized)
-            {
-                Return (ResourceTemplate ()
-                {
-                    WordBusNumber (ResourceProducer, MinFixed, MaxFixed, PosDecode,
-                        0x0000, 0x0000, 0x001F, 0x0000, 0x0020)
-                    WordIO (ResourceProducer, MinFixed, MaxFixed, PosDecode, EntireRange,
-                        0x0000, 0x0D00, 0x0EFF, 0x0000, 0x0200)
-                    WordIO (ResourceProducer, MinFixed, MaxFixed, PosDecode, EntireRange,
-                        0x0000, 0xD000, 0xDFFF, 0x0000, 0x1000)
-                    DWordMemory (ResourceProducer, PosDecode, MinFixed, MaxFixed,
-                        NonCacheable, ReadWrite,
-                        0x00000000, 0xDC000000, 0xDC0FFFFF, 0x00000000, 0x00100000)
-                    DWordMemory (ResourceProducer, PosDecode, MinFixed, MaxFixed,
-                        NonCacheable, ReadWrite,
-                        0x00000000, 0xE0000000, 0xF7FFFFFF, 0x00000000, 0x18000000)
-                    QWordMemory (ResourceProducer, PosDecode, MinFixed, MaxFixed,
-                        Prefetchable, ReadWrite,
-                        0x0000000000000000,
-                        0x0000000300000000,
-                        0x000000047FFFFFFF,
-                        0x0000000000000000,
-                        0x0000000180000000)
-                })
-            }
-
         }
 
         Device (PCI7)
@@ -5170,7 +5138,7 @@ DefinitionBlock ("", "DSDT", 1, "DELL", "dt_ex", 0x00001000)
                 ORND,   16
             }
 
-            Name (MEMP, Buffer (0x014A)
+            Name (MEMP, Buffer (0x01A2)
             {
                 /* 0000 */  0x88, 0x0D, 0x00, 0x02, 0x0C, 0x00, 0x00, 0x00,  // ........
                 /* 0008 */  0x00, 0x00, 0x1F, 0x00, 0x00, 0x00, 0x80, 0x00,  // ........
@@ -5213,7 +5181,18 @@ DefinitionBlock ("", "DSDT", 1, "DELL", "dt_ex", 0x00001000)
                 /* 0130 */  0x00, 0x00, 0x0C, 0x01, 0x00, 0x00, 0x00, 0x00,  // ........
                 /* 0138 */  0x00, 0x00, 0xD2, 0xFE, 0xFF, 0xFF, 0xD9, 0xFE,  // ........
                 /* 0140 */  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x08, 0x00,  // ........
-                /* 0148 */  0x79, 0x00                                       // y.
+                /* 0148 */  0x88, 0x0D, 0x00, 0x01, 0x0D, 0x03, 0x00, 0x00,
+                /* 0150 */  0x00, 0xD0, 0xFF, 0xDF, 0x00, 0x00, 0x00, 0x10,
+                /* 0158 */  0x87, 0x17, 0x00, 0x00, 0x0D, 0x01, 0x00, 0x00,
+                /* 0160 */  0x00, 0x00, 0x00, 0x00, 0x00, 0xDC, 0xFF, 0xFF,
+                /* 0168 */  0x0F, 0xDC, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                /* 0170 */  0x10, 0x00, 0x8A, 0x2B, 0x00, 0x00, 0x0D, 0x09,
+                /* 0178 */  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                /* 0180 */  0x00, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00,
+                /* 0188 */  0xFF, 0xFF, 0xFF, 0x7F, 0x04, 0x00, 0x00, 0x00,
+                /* 0190 */  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                /* 0198 */  0x00, 0x00, 0x00, 0x80, 0x01, 0x00, 0x00, 0x00
+                /* 01A0 */  0x79, 0x00                                       // y.
             })
             CreateDWordField (MEMP, 0x9C, PMIN)
             CreateDWordField (MEMP, 0xA0, PMAX)
