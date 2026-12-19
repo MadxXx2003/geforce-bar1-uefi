@@ -10,6 +10,7 @@
 #include <Library/DevicePathLib.h>
 #include <Library/MemoryAllocationLib.h>
 #include "Bar1Log.h"
+#include "LegacyPageProtect.h"
 
 EFI_STATUS EFIAPI RunAmdLinuxMapTransaction(IN EFI_HANDLE ImageHandle);
 
@@ -85,92 +86,140 @@ STATIC UINTN ScrubRsdpSignatures(
   return Count;
 }
 
+STATIC EFI_STATUS ProtectOneLegacyRange(
+  IN EFI_PHYSICAL_ADDRESS Base,
+  IN UINT64 Length,
+  IN CONST CHAR16 *Label,
+  IN EFI_MEMORY_ATTRIBUTE_PROTOCOL *MemoryAttribute,
+  IN EFI_CPU_ARCH_PROTOCOL *CpuArch
+  )
+{
+  EFI_STATUS ProtocolStatus = EFI_UNSUPPORTED;
+  EFI_STATUS PageTableStatus;
+  UINTN ProtectedPages = 0, AlreadyAbsentPages = 0;
+
+  if (MemoryAttribute != NULL) {
+    ProtocolStatus = MemoryAttribute->SetMemoryAttributes(
+      MemoryAttribute, Base, Length, EFI_MEMORY_RP);
+  } else if (CpuArch != NULL && CpuArch->SetMemoryAttributes != NULL) {
+    ProtocolStatus = CpuArch->SetMemoryAttributes(
+      CpuArch, Base, Length, EFI_MEMORY_RP);
+  }
+
+  if (!EFI_ERROR(ProtocolStatus)) {
+    Bar1LogPrint(L"LEGACY ACPI: %s EFI_MEMORY_RP request succeeded; auditing active page tables.\\n",
+                 Label);
+  } else {
+    Bar1LogPrint(L"LEGACY ACPI: %s firmware RP interface returned %r; using local x86 page-table fallback.\\n",
+                 Label, ProtocolStatus);
+  }
+
+  // This is both the fallback and the verification pass. If the firmware
+  // protocol already cleared Present, these pages are counted as absent.
+  // Otherwise we split large mappings as required and clear the 4-KiB PTE.
+  PageTableStatus = LegacyProtectIdentityRange(
+    Base, Length, &ProtectedPages, &AlreadyAbsentPages);
+  if (EFI_ERROR(PageTableStatus)) {
+    Bar1LogPrint(L"ERROR: %s local page-table protection failed: %r.\\n",
+                 Label, PageTableStatus);
+    return PageTableStatus;
+  }
+
+  Bar1LogPrint(L"LEGACY ACPI: %s protected=%u already-not-present=%u pages; protocol=%r.\\n",
+               Label, (UINT32)ProtectedPages, (UINT32)AlreadyAbsentPages,
+               ProtocolStatus);
+  return EFI_SUCCESS;
+}
+
 STATIC EFI_STATUS ProtectLegacyAcpiDiscoveryMemory(VOID) {
-  EFI_STATUS Status, EbdaStatus = EFI_UNSUPPORTED, BiosStatus = EFI_UNSUPPORTED;
+  EFI_STATUS Status;
   EFI_MEMORY_ATTRIBUTE_PROTOCOL *MemoryAttribute = NULL;
   EFI_CPU_ARCH_PROTOCOL *CpuArch = NULL;
-  EFI_PHYSICAL_ADDRESS EbdaBase, EbdaPage;
+  EFI_PHYSICAL_ADDRESS EbdaBase, EbdaPage, EbdaScanPage;
   EFI_PHYSICAL_ADDRESS LegacyBase = 0xE0000;
-  UINT64 Attributes = 0;
+  UINT64 EbdaScanLength;
   UINT16 EbdaSegment;
-  UINTN EbdaCandidates, BiosCandidates;
-  BOOLEAN CanSet = FALSE;
+  UINTN EbdaCandidates = 0, BiosCandidates = 0;
+  BOOLEAN EbdaMapped = FALSE, BiosMapped = FALSE;
 
   Status = gBS->LocateProtocol(&gEfiMemoryAttributeProtocolGuid, NULL,
                                (VOID **)&MemoryAttribute);
   if (!EFI_ERROR(Status) && MemoryAttribute != NULL) {
-    CanSet = TRUE;
-    Bar1LogEvent(L"LEGACY ACPI PROTECT: using EFI_MEMORY_ATTRIBUTE_PROTOCOL");
+    Bar1LogEvent(L"LEGACY ACPI PROTECT: Memory Attribute Protocol found");
   } else {
+    MemoryAttribute = NULL;
     Status = gBS->LocateProtocol(&gEfiCpuArchProtocolGuid, NULL,
                                  (VOID **)&CpuArch);
     if (!EFI_ERROR(Status) && CpuArch != NULL &&
         CpuArch->SetMemoryAttributes != NULL) {
-      CanSet = TRUE;
-      Bar1LogEvent(L"LEGACY ACPI PROTECT: using EFI_CPU_ARCH_PROTOCOL.SetMemoryAttributes");
+      Bar1LogEvent(L"LEGACY ACPI PROTECT: CPU Arch SetMemoryAttributes found");
+    } else {
+      CpuArch = NULL;
+      Bar1LogEvent(L"LEGACY ACPI PROTECT: no firmware memory-attribute interface; local page-table path only");
     }
   }
 
   EbdaSegment = *(volatile UINT16 *)(UINTN)0x40E;
   if (EbdaSegment < 0x8000 || EbdaSegment >= 0xA000) {
-    Bar1LogPrint(L"LEGACY ACPI: invalid EBDA segment 0x%04x; refusing guessed address.\n",
+    Bar1LogPrint(L"LEGACY ACPI: invalid EBDA segment 0x%04x; refusing guessed address.\\n",
                  EbdaSegment);
     return EFI_COMPROMISED_DATA;
   }
   EbdaBase = (EFI_PHYSICAL_ADDRESS)EbdaSegment << 4;
   EbdaPage = EbdaBase & ~(EFI_PAGE_SIZE - 1);
+  EbdaScanPage = EbdaPage;
+  EbdaScanLength = EFI_SIZE_TO_PAGES(
+    (UINTN)(EbdaBase - EbdaScanPage) + 1024) * EFI_PAGE_SIZE;
 
-  // Only the first 1 KiB of EBDA is part of the ACPI legacy search.
-  EbdaCandidates = ScrubRsdpSignatures(EbdaBase, 1024, TRUE);
-  Bar1LogPrint(L"LEGACY ACPI: EBDA scan found %u valid RSDP candidate(s); writable signatures scrubbed.\n",
-               (UINT32)EbdaCandidates);
-
-  if (CanSet) {
-    if (MemoryAttribute != NULL) {
-      EbdaStatus = MemoryAttribute->SetMemoryAttributes(
-        MemoryAttribute, EbdaPage, EFI_PAGE_SIZE, EFI_MEMORY_RP);
-    } else {
-      EbdaStatus = CpuArch->SetMemoryAttributes(
-        CpuArch, EbdaPage, EFI_PAGE_SIZE, EFI_MEMORY_RP);
-    }
-    if (EFI_ERROR(EbdaStatus)) {
-      Bar1LogPrint(L"LEGACY ACPI: EBDA page %016lx RP unavailable: %r; relying on targeted RSDP scrub.\n",
-                   EbdaPage, EbdaStatus);
-    } else {
-      Bar1LogPrint(L"LEGACY ACPI: EBDA page %016lx RP set.\n", EbdaPage);
-    }
-
-    if (MemoryAttribute != NULL) {
-      BiosStatus = MemoryAttribute->SetMemoryAttributes(
-        MemoryAttribute, LegacyBase, 0x20000, EFI_MEMORY_RP);
-    } else {
-      BiosStatus = CpuArch->SetMemoryAttributes(
-        CpuArch, LegacyBase, 0x20000, EFI_MEMORY_RP);
-    }
+  // Never dereference a legacy physical address until the active page tables
+  // confirm that its identity mapping is present.
+  Status = LegacyInspectIdentityRange(EbdaScanPage, EbdaScanLength, &EbdaMapped);
+  if (EFI_ERROR(Status)) {
+    Bar1LogPrint(L"ERROR: cannot safely inspect EBDA identity mapping: %r.\\n", Status);
+    return Status;
   }
-
-  BiosCandidates = ScrubRsdpSignatures(LegacyBase, 0x20000, FALSE);
-  Bar1LogPrint(L"LEGACY ACPI: BIOS scan window contains %u valid RSDP candidate(s).\n",
-               (UINT32)BiosCandidates);
-  if (EFI_ERROR(BiosStatus)) {
-    if (BiosCandidates != 0) {
-      Bar1LogPrint(L"ERROR: BIOS window RP failed (%r) and contains discoverable RSDP data.\n",
-                   BiosStatus);
-      return BiosStatus;
-    }
-    Bar1LogPrint(L"LEGACY ACPI: BIOS window RP unavailable (%r), but no valid RSDP candidate remains there.\n",
-                 BiosStatus);
+  if (EbdaMapped) {
+    EbdaCandidates = ScrubRsdpSignatures(EbdaBase, 1024, TRUE);
+    Bar1LogPrint(L"LEGACY ACPI: EBDA scan found %u valid RSDP candidate(s); writable signatures invalidated.\\n",
+                 (UINT32)EbdaCandidates);
   } else {
-    Bar1LogEvent(L"LEGACY ACPI: BIOS scan window E0000-FFFFF read-protected");
+    Bar1LogEvent(L"LEGACY ACPI: EBDA search page already absent/unmapped; scan skipped");
   }
 
-  // An EBDA candidate is now invalidated; a page-level RP failure there is
-  // not fatal. The BIOS ROM window must either be protected or contain no
-  // valid RSDP candidate.
-  if (EbdaCandidates != 0) {
-    Bar1LogEvent(L"LEGACY ACPI: EBDA RSDP signatures invalidated");
+  Status = LegacyInspectIdentityRange(LegacyBase, 0x20000, &BiosMapped);
+  if (EFI_ERROR(Status)) {
+    Bar1LogPrint(L"ERROR: cannot safely inspect BIOS-window identity mapping: %r.\\n", Status);
+    return Status;
   }
-  Bar1LogPrint(L"LEGACY ACPI: legacy RSDP discovery paths neutralized for handoff.\n");
+  if (BiosMapped) {
+    // Scan BEFORE applying RP. Reading the window after clearing Present
+    // would itself trigger the page fault we are deliberately installing.
+    BiosCandidates = ScrubRsdpSignatures(LegacyBase, 0x20000, FALSE);
+    Bar1LogPrint(L"LEGACY ACPI: BIOS scan found %u valid RSDP candidate(s).\\n",
+                 (UINT32)BiosCandidates);
+  } else {
+    Bar1LogEvent(L"LEGACY ACPI: BIOS search window already absent/unmapped; scan skipped");
+  }
+
+  Status = ProtectOneLegacyRange(
+    EbdaPage, EbdaScanLength, L"EBDA search pages",
+    MemoryAttribute, CpuArch);
+  if (EFI_ERROR(Status)) return Status;
+
+  Status = ProtectOneLegacyRange(
+    LegacyBase, 0x20000, L"BIOS window E0000-FFFFF",
+    MemoryAttribute, CpuArch);
+  if (EFI_ERROR(Status)) {
+    if (BiosCandidates != 0) {
+      Bar1LogPrint(L"ERROR: BIOS window still contains %u valid RSDP candidate(s); refusing Windows launch.\\n",
+                   (UINT32)BiosCandidates);
+    }
+    return Status;
+  }
+
+  Bar1LogPrint(L"LEGACY ACPI: EBDA candidates invalidated=%u; BIOS candidates observed=%u.\\n",
+               (UINT32)EbdaCandidates, (UINT32)BiosCandidates);
+  Bar1LogEvent(L"LEGACY ACPI: EBDA and BIOS legacy search mappings are not-present");
   return EFI_SUCCESS;
 }
 
