@@ -16,6 +16,7 @@
   src/GeForceBar1Uefi.c
   src/Bar1Log.c
   src/AmdRx570.c
+  src/AmdLinuxMap.c
   src/AmdGop.c
   src/AmdVbe.c
 
