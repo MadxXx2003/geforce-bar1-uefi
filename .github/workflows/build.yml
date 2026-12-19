@@ -29,9 +29,10 @@ jobs:
           if [ "\${#missing[@]}" -gt 0 ]; then sudo apt-get update; sudo apt-get install -y "\${missing[@]}"; fi
       - name: Verify build tools
         run: |
+          command -v gcc
+          command -v nasm
+          command -v iasl
           gcc --version
-          nasm -v
-          iasl -v
       - name: Restore EDK2 bootstrap cache
         id: edk2-cache
         uses: actions/cache/restore@v4
