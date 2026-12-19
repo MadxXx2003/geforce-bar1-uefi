@@ -97,7 +97,7 @@ EFI_STATUS EFIAPI LegacyAcpiShadowInstall(VOID) {
   }
   EbdaBase = (EFI_PHYSICAL_ADDRESS)EbdaSegment << 4;
   if (EbdaBase < 0x80000 || EbdaBase + EBDA_SCAN_LENGTH > 0xA0000) {
-    Bar1LogPrint(L"LEGACY SHADOW: EBDA scan range crosses conventional-memory boundary (%016lx).\\n", EbdaBase);
+    Bar1LogPrint(L"LEGACY SHADOW: EBDA scan range crosses conventional-memory boundary (%016lx).\n", EbdaBase);
     return EFI_COMPROMISED_DATA;
   }
   EbdaPage = EbdaBase & ~(EFI_PAGE_SIZE - 1);
@@ -165,7 +165,7 @@ EFI_STATUS EFIAPI LegacyAcpiShadowInstall(VOID) {
                EbdaPage, EbdaPage + EbdaLength - 1, EbdaShadow, (UINT32)EbdaPages);
   Bar1LogPrint(L"LEGACY SHADOW: BIOS E0000-FFFFF => %016lx (%u pages).\n",
                BiosShadow, (UINT32)BiosPages);
-  Bar1LogPrint(L"LEGACY SHADOW: invalidated %u EBDA and %u BIOS RSDP signatures.\\n",
+  Bar1LogPrint(L"LEGACY SHADOW: invalidated %u EBDA and %u BIOS RSDP signatures.\n",
                (UINT32)EbdaInvalidated, (UINT32)BiosInvalidated);
   Bar1LogEvent(L"LEGACY ACPI shadow active; old RSDP signatures retired from both scan windows");
   return EFI_SUCCESS;
