@@ -115,8 +115,9 @@ EFI_STATUS EFIAPI LegacyAcpiShadowInstall(VOID) {
 
   Status = LegacyRemapIdentityRange(EbdaPage, EbdaLength, EbdaShadow);
   if (EFI_ERROR(Status)) {
-    gBS->FreePages(BiosShadow, BiosPages); gBS->FreePages(EbdaShadow, EbdaPages);
-    Bar1LogPrint(L"LEGACY SHADOW: EBDA remap failed (%r).\n", Status); return Status;
+    // A range remap may fail after changing earlier PTEs. Keep both shadow
+    // allocations alive so no partial mapping can reference freed memory.
+    Bar1LogPrint(L"LEGACY SHADOW: EBDA remap failed (%r); allocations retained.\n", Status); return Status;
   }
   Status = LegacyRemapIdentityRange(LEGACY_BIOS_BASE, LEGACY_BIOS_LENGTH, BiosShadow);
   if (EFI_ERROR(Status)) {
