@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-/** Install the embedded Root Port 3 DSDT through a private ACPI root.
-  Original firmware tables are left untouched; only the advertised RSDP changes.
-**/
+/** Install the embedded Root Port 3 DSDT, then destructively wipe original ACPI data. **/
 #include <Uefi.h>
 #include <Guid/Acpi.h>
 #include <Library/UefiLib.h>
