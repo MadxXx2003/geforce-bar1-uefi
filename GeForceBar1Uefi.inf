@@ -25,4 +25,5 @@
 [Protocols]
   gEfiLoadedImageProtocolGuid
   gEfiSimpleFileSystemProtocolGuid
+  gEfiMemoryAttributeProtocolGuid
   gEfiPciIoProtocolGuid
