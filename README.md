@@ -10,13 +10,13 @@ Root Port 7 (00:07.0), RX 570 (04:00.0), and HDMI audio (04:00.1).
 |---|---|---|
 | Root Port 7 | Bus numbers | primary 00, secondary 04, subordinate 04 |
 | Root Port 7 | I/O window | 0000D000-0000DFFF |
-| Root Port 7 | Non-prefetchable MMIO | DC000000-DC0FFFFF |
+| Root Port 7 | Non-prefetchable MMIO | F7C00000-F7DFFFFF |
 | Root Port 7 | 64-bit prefetchable MMIO | 300000000-47FFFFFFF |
 | RX 570 | BAR0 | 4 GiB at 300000000 |
 | RX 570 | BAR2 | 2 MiB at 400000000 |
 | RX 570 | BAR4 | I/O at DC00 (unchanged) |
-| RX 570 | BAR5 | 256 KiB at DC000000 |
-| HDMI audio | BAR0 | 16 KiB at DC040000 |
+| RX 570 | BAR5 | 256 KiB at F7CC0000 |
+| HDMI audio | BAR0 | 16 KiB at F7CBC000 |
 
 The 64-bit prefetch-window encoding for the 12-GiB through 18-GiB aperture is
 low dword 0x7FF10001, upper base 0x00000003, upper limit 0x00000004.
