@@ -9,7 +9,8 @@ EFIAPI
 LegacyInspectIdentityRange(
   IN EFI_PHYSICAL_ADDRESS Base,
   IN UINT64 Length,
-  OUT BOOLEAN *AllMapped
+  OUT BOOLEAN *AllMapped,
+  OUT BOOLEAN *AllWritable
   );
 
 EFI_STATUS
