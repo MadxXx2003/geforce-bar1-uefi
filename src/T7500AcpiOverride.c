@@ -105,7 +105,7 @@ STATIC T7500_RSDP *FindRsdp(VOID) {
   for (I = 0; I < gST->NumberOfTableEntries; ++I) {
     EFI_CONFIGURATION_TABLE *Entry = &gST->ConfigurationTable[I];
     if (CompareGuid(&Entry->VendorGuid, &gEfiAcpi20TableGuid) ||
-        CompareGuid(&Entry->VendorGuid, &gEfiAcpiTableGuid)) {
+        CompareGuid(&Entry->VendorGuid, &gEfiAcpi10TableGuid)) {
       T7500_RSDP *R = (T7500_RSDP *)Entry->VendorTable;
       if (R != NULL && R->Signature == ACPI_SIG_RSDP &&
           ChecksumValid(R, 20) && R->Revision >= 2 &&
@@ -371,7 +371,7 @@ STATIC EFI_STATUS InstallPrivateRoot(VOID) {
     Bar1LogPrint(L"ERROR: installing private ACPI 2.0 root failed: %r\n", Status);
     return Status;
   }
-  Status = gBS->InstallConfigurationTable(&gEfiAcpiTableGuid, NewRsdp);
+  Status = gBS->InstallConfigurationTable(&gEfiAcpi10TableGuid, NewRsdp);
   if (EFI_ERROR(Status)) {
     Bar1LogPrint(L"WARNING: ACPI 2.0 root is installed but ACPI 1.0 alias update failed: %r\n", Status);
     return Status;
@@ -393,7 +393,7 @@ STATIC EFI_STATUS InstallPrivateRoot(VOID) {
         ++Acpi20Count;
         Advertised20 = (T7500_RSDP *)Entry->VendorTable;
       }
-      if (CompareGuid(&Entry->VendorGuid, &gEfiAcpiTableGuid)) {
+      if (CompareGuid(&Entry->VendorGuid, &gEfiAcpi10TableGuid)) {
         ++Acpi10Count;
         Advertised10 = (T7500_RSDP *)Entry->VendorTable;
       }
