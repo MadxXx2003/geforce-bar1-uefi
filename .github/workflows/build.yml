@@ -4,7 +4,7 @@ name: Build Clover AMD RX 570 UEFI application
 on:
   workflow_dispatch:
   pull_request:
-    branches: [ main, amd-rx570-t7500 ]
+    branches: [ main, amd-rx570-t7500, amd-rx570-linux-map-emulation ]
     paths:
       - 'src/**'
       - '*.inf'
@@ -113,8 +113,8 @@ jobs:
           cp src/GeForceBar1Uefi.c edk2/GeForceBar1Uefi/src/
           cp src/Bar1Log.c edk2/GeForceBar1Uefi/src/
           cp src/Bar1Log.h edk2/GeForceBar1Uefi/src/
-          cp src/WindowsBoot.c edk2/GeForceBar1Uefi/src/
           cp src/AmdRx570.c edk2/GeForceBar1Uefi/src/
+          cp src/AmdLinuxMap.c edk2/GeForceBar1Uefi/src/
           cp src/AmdGop.c edk2/GeForceBar1Uefi/src/
           cp src/AmdGop.h edk2/GeForceBar1Uefi/src/
           cp src/AmdVbe.c edk2/GeForceBar1Uefi/src/
