@@ -2,6 +2,7 @@
 /** Minimal x86-64 identity-map page protection for the T7500 EFI handoff. */
 #include <Uefi.h>
 #include <Library/BaseLib.h>
+#include <Library/BaseMemoryLib.h>
 #include <Library/UefiBootServicesTableLib.h>
 #include <Library/MemoryAllocationLib.h>
 #include "Bar1Log.h"
@@ -14,7 +15,7 @@
 #define PT_ADDR_2M       0x000FFFFFFFE00000ULL
 #define PT_ADDR_1G       0x000FFFFFC0000000ULL
 #define PT_HIGH_FLAGS    0xFFF0000000000000ULL
-#define PT_PARENT_FLAGS  (0xE7FULL | PT_HIGH_FLAGS)
+#define PT_PARENT_FLAGS  (0xE3FULL | PT_HIGH_FLAGS)
 #define PT_CR4_LA57      BIT12
 #define PT_CR4_PAE       BIT5
 #define PT_2M_SIZE       0x200000ULL
@@ -146,7 +147,7 @@ SplitOneGigabytePage(IN PT_LEAF *Leaf)
 
   Entries = (volatile UINT64 *)(UINTN)NewTable;
   Base = OldEntry & PT_ADDR_1G;
-  Flags = OldEntry & (0xFFFULL | PT_HIGH_FLAGS);
+  Flags = OldEntry & (0xFFFULL | PT_PAT_LARGE | PT_HIGH_FLAGS);
   for (Index = 0; Index < 512; ++Index) {
     Entries[Index] = (Base + ((UINT64)Index * PT_2M_SIZE)) |
                      Flags | PT_LARGE;
