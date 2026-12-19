@@ -60,21 +60,111 @@ STATIC UINTN InvalidateRsdpSignatures(
 
 STATIC EFI_STATUS FindPrivateRsdp(OUT CONST UINT8 **RsdpBytes, OUT UINTN *RsdpLength) {
   UINTN Index;
+  CONST UINT8 *Acpi10 = NULL, *Acpi20 = NULL;
+
   if (RsdpBytes == NULL || RsdpLength == NULL) return EFI_INVALID_PARAMETER;
   *RsdpBytes = NULL; *RsdpLength = 0;
   for (Index = 0; Index < gST->NumberOfTableEntries; ++Index) {
     EFI_CONFIGURATION_TABLE *Entry = &gST->ConfigurationTable[Index];
     if (CompareGuid(&Entry->VendorGuid, &gEfiAcpi20TableGuid)) {
-      CONST UINT8 *Bytes = (CONST UINT8 *)Entry->VendorTable; UINT32 Length;
-      if (Bytes == NULL || CompareMem(Bytes, "RSD PTR ", 8) != 0 ||
-          Checksum8(Bytes, 20) != 0) return EFI_COMPROMISED_DATA;
-      CopyMem(&Length, Bytes + 20, sizeof(Length));
-      if (Length < 36 || Length > 4096 || Checksum8(Bytes, Length) != 0)
-        return EFI_COMPROMISED_DATA;
-      *RsdpBytes = Bytes; *RsdpLength = Length; return EFI_SUCCESS;
+      Acpi20 = (CONST UINT8 *)Entry->VendorTable;
+    } else if (CompareGuid(&Entry->VendorGuid, &gEfiAcpi10TableGuid)) {
+      Acpi10 = (CONST UINT8 *)Entry->VendorTable;
     }
   }
-  return EFI_NOT_FOUND;
+  // Our ACPI handoff deliberately publishes one identical private RSDP for
+  // both GUIDs. A split pair could make Windows choose a stale table graph.
+  if (Acpi20 == NULL || Acpi10 == NULL || Acpi20 != Acpi10 ||
+      CompareMem(Acpi20, "RSD PTR ", 8) != 0 ||
+      Checksum8(Acpi20, 20) != 0) return EFI_COMPROMISED_DATA;
+
+  {
+    UINT32 Length;
+    CopyMem(&Length, Acpi20 + 20, sizeof(Length));
+    if (Length < 36 || Length > 4096 || Checksum8(Acpi20, Length) != 0)
+      return EFI_COMPROMISED_DATA;
+    *RsdpBytes = Acpi20;
+    *RsdpLength = Length;
+  }
+  return EFI_SUCCESS;
+}
+
+STATIC EFI_STATUS ValidateAcpiTable(
+  IN CONST UINT8 *Table,
+  IN CONST CHAR8 *Signature,
+  IN UINT32 MinimumLength,
+  IN UINT32 MaximumLength,
+  OUT UINT32 *TableLength
+  )
+{
+  UINT32 Length;
+  if (Table == NULL || Signature == NULL || TableLength == NULL ||
+      CompareMem(Table, Signature, 4) != 0) return EFI_COMPROMISED_DATA;
+  CopyMem(&Length, Table + 4, sizeof(Length));
+  if (Length < MinimumLength || Length > MaximumLength ||
+      Checksum8(Table, Length) != 0) return EFI_COMPROMISED_DATA;
+  *TableLength = Length;
+  return EFI_SUCCESS;
+}
+
+/* Independently re-walk the advertised EFI ACPI graph immediately before
+ * Windows is started. This verifies the exact path Windows documents:
+ * EFI configuration table -> RSDP -> XSDT -> FADT -> DSDT. */
+STATIC EFI_STATUS ValidatePrivateAcpiChain(
+  IN CONST UINT8 *Rsdp,
+  IN UINTN RsdpLength
+  )
+{
+  CONST UINT8 *Xsdt, *Fadt = NULL, *Dsdt;
+  UINT64 XsdtAddress, DsdtAddress;
+  UINT32 XsdtLength, FadtLength, DsdtLength;
+  UINTN EntryCount, Index, FadtCount = 0;
+  UINT32 Dsdt32;
+  UINT64 Dsdt64;
+
+  if (Rsdp == NULL || RsdpLength < 36) return EFI_INVALID_PARAMETER;
+  CopyMem(&XsdtAddress, Rsdp + 24, sizeof(XsdtAddress));
+  if (XsdtAddress == 0) return EFI_COMPROMISED_DATA;
+  Xsdt = (CONST UINT8 *)(UINTN)XsdtAddress;
+  if (EFI_ERROR(ValidateAcpiTable(Xsdt, "XSDT", 36, 0x10000, &XsdtLength)) ||
+      ((XsdtLength - 36) % sizeof(UINT64)) != 0) return EFI_COMPROMISED_DATA;
+
+  EntryCount = (XsdtLength - 36) / sizeof(UINT64);
+  for (Index = 0; Index < EntryCount; ++Index) {
+    UINT64 Address;
+    CONST UINT8 *Table;
+    CopyMem(&Address, Xsdt + 36 + (Index * sizeof(UINT64)), sizeof(Address));
+    if (Address == 0) return EFI_COMPROMISED_DATA;
+    Table = (CONST UINT8 *)(UINTN)Address;
+    if (CompareMem(Table, "FACP", 4) == 0) {
+      Fadt = Table;
+      ++FadtCount;
+    }
+  }
+  if (FadtCount != 1 || Fadt == NULL ||
+      EFI_ERROR(ValidateAcpiTable(Fadt, "FACP", 148, 4096, &FadtLength)))
+    return EFI_COMPROMISED_DATA;
+
+  CopyMem(&Dsdt32, Fadt + 40, sizeof(Dsdt32));
+  CopyMem(&Dsdt64, Fadt + 140, sizeof(Dsdt64));
+  DsdtAddress = (Dsdt64 != 0) ? Dsdt64 : Dsdt32;
+  if (DsdtAddress == 0) return EFI_COMPROMISED_DATA;
+  Dsdt = (CONST UINT8 *)(UINTN)DsdtAddress;
+  if (EFI_ERROR(ValidateAcpiTable(Dsdt, "DSDT", 36, 0x100000, &DsdtLength)))
+    return EFI_COMPROMISED_DATA;
+
+  // Validate the compatibility RSDT as well; the XSDT remains authoritative
+  // for a revision-2 RSDP and is the table Windows prefers when both exist.
+  {
+    UINT32 RsdtAddress, RsdtLength;
+    CONST UINT8 *Rsdt;
+    CopyMem(&RsdtAddress, Rsdp + 16, sizeof(RsdtAddress));
+    if (RsdtAddress == 0) return EFI_COMPROMISED_DATA;
+    Rsdt = (CONST UINT8 *)(UINTN)RsdtAddress;
+    if (EFI_ERROR(ValidateAcpiTable(Rsdt, "RSDT", 36, 0x10000, &RsdtLength)) ||
+        ((RsdtLength - 36) % sizeof(UINT32)) != 0) return EFI_COMPROMISED_DATA;
+  }
+  return EFI_SUCCESS;
 }
 
 EFI_STATUS EFIAPI LegacyAcpiShadowInstall(VOID) {
@@ -121,6 +211,12 @@ EFI_STATUS EFIAPI LegacyAcpiShadowInstall(VOID) {
     Bar1LogPrint(L"LEGACY SHADOW: private UEFI RSDP invalid/unavailable (%r).\n", Status);
     return Status;
   }
+  Status = ValidatePrivateAcpiChain(PrivateRsdp, RsdpLength);
+  if (EFI_ERROR(Status)) {
+    Bar1LogPrint(L"LEGACY SHADOW: EFI RSDP/XSDT/FADT/DSDT chain failed validation (%r).\n", Status);
+    return Status;
+  }
+  Bar1LogEvent(L"LEGACY SHADOW: EFI ACPI20/ACPI10 GUIDs share one valid private RSDP; XSDT/FADT/DSDT chain verified");
   if (RsdpLength > EBDA_SCAN_LENGTH) return EFI_BAD_BUFFER_SIZE;
 
   Status = AllocateShadow(EbdaPages, &EbdaShadow);
