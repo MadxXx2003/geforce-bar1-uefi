@@ -1,19 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-/** T7500 ACPI root-table handoff stage 1.
-  Installs a private RSDP/XSDT but preserves all firmware table payloads.
-  This is intentionally an audit scaffold; PCI0._CRS is not edited here.
+/** Install the embedded Root Port 3 DSDT through a private ACPI root.
+  Original firmware tables are left untouched; only the advertised RSDP changes.
 **/
 #include <Uefi.h>
 #include <Guid/Acpi.h>
 #include <Library/UefiLib.h>
 #include <Library/UefiBootServicesTableLib.h>
 #include <Library/BaseMemoryLib.h>
+#include "T7500DsdtAml.h"
 
 #define ACPI_SIG_RSDP SIGNATURE_64('R','S','D',' ','P','T','R',' ')
 #define ACPI_SIG_XSDT SIGNATURE_32('X','S','D','T')
 #define ACPI_SIG_FADT SIGNATURE_32('F','A','C','P')
 #define ACPI_SIG_DSDT SIGNATURE_32('D','S','D','T')
 #define ACPI_MAX_TABLES 256
+#define FADT_DSDT_OFFSET 40
+#define FADT_X_DSDT_OFFSET 140
+#define FADT_MIN_LENGTH 148
 
 #pragma pack(1)
 typedef struct {
@@ -70,16 +73,33 @@ STATIC T7500_RSDP *FindRsdp(VOID) {
   }
   return NULL;
 }
+
 STATIC EFI_STATUS InstallPrivateRoot(VOID) {
   T7500_RSDP *OldRsdp, *NewRsdp;
-  T7500_ACPI_HEADER *OldXsdt, *NewXsdt, *Fadt, *Dsdt;
+  T7500_ACPI_HEADER *OldXsdt, *NewXsdt, *OldFadt, *NewFadt, *NewDsdt;
   UINT64 *OldEntries, *NewEntries;
-  EFI_PHYSICAL_ADDRESS Allocation = 0;
-  UINTN EntryCount, XsdtLength, TotalBytes, Pages, I;
+  EFI_PHYSICAL_ADDRESS Allocation = 0, MaxAddress = 0xFFFFFFFFULL;
+  UINTN EntryCount, XsdtLength, FadtLength, DsdtLength, TotalBytes, Pages;
+  UINTN RsdpOffset, XsdtOffset, FadtOffset, DsdtOffset, I, FadtIndex = MAX_UINTN;
   UINT8 *Base;
   EFI_STATUS Status;
   UINTN FadtCount = 0;
-  UINT64 DsdtAddress = 0;
+  UINT64 OldDsdtAddress = 0;
+  UINT32 Dsdt32;
+  UINT64 Dsdt64;
+
+  DsdtLength = (UINTN)gT7500DsdtAml_len;
+  if (DsdtLength < sizeof(T7500_ACPI_HEADER)) {
+    Print(L"ERROR: embedded DSDT is too small.\n");
+    return EFI_COMPROMISED_DATA;
+  }
+  NewDsdt = (T7500_ACPI_HEADER *)(UINTN)gT7500DsdtAml;
+  if (NewDsdt->Signature != ACPI_SIG_DSDT ||
+      NewDsdt->Length != DsdtLength ||
+      !ChecksumValid(gT7500DsdtAml, DsdtLength)) {
+    Print(L"ERROR: embedded AML is not a valid checksummed DSDT.\n");
+    return EFI_COMPROMISED_DATA;
+  }
 
   OldRsdp = FindRsdp();
   if (OldRsdp == NULL) {
@@ -97,93 +117,124 @@ STATIC EFI_STATUS InstallPrivateRoot(VOID) {
   }
   EntryCount = (OldXsdt->Length - sizeof(T7500_ACPI_HEADER)) / sizeof(UINT64);
   if (EntryCount == 0 || EntryCount > ACPI_MAX_TABLES) return EFI_COMPROMISED_DATA;
-  XsdtLength = sizeof(T7500_ACPI_HEADER) + EntryCount * sizeof(UINT64);
-  TotalBytes = sizeof(T7500_RSDP) + 15 + XsdtLength;
-  Pages = EFI_SIZE_TO_PAGES(TotalBytes);
-  Status = gBS->AllocatePages(AllocateAnyPages, EfiACPIReclaimMemory, Pages, &Allocation);
-  if (EFI_ERROR(Status)) {
-    Print(L"ERROR: ACPI reclaim-memory allocation failed: %r\n", Status);
-    return Status;
-  }
-  Base = (UINT8 *)(UINTN)Allocation;
-  ZeroMem(Base, EFI_PAGES_TO_SIZE(Pages));
-  NewRsdp = (T7500_RSDP *)Base;
-  NewXsdt = (T7500_ACPI_HEADER *)(UINTN)ALIGN_VALUE(
-    (UINTN)(Base + sizeof(T7500_RSDP)), 16);
   OldEntries = (UINT64 *)((UINT8 *)OldXsdt + sizeof(T7500_ACPI_HEADER));
-  NewEntries = (UINT64 *)((UINT8 *)NewXsdt + sizeof(T7500_ACPI_HEADER));
-  CopyMem(NewXsdt, OldXsdt, sizeof(T7500_ACPI_HEADER));
-  NewXsdt->Signature = ACPI_SIG_XSDT;
-  NewXsdt->Length = (UINT32)XsdtLength;
-  NewXsdt->Checksum = 0;
 
   for (I = 0; I < EntryCount; ++I) {
     T7500_ACPI_HEADER *Table = (T7500_ACPI_HEADER *)(UINTN)OldEntries[I];
     if (Table == NULL || Table->Length < sizeof(T7500_ACPI_HEADER)) {
-      gBS->FreePages(Allocation, Pages);
       return EFI_COMPROMISED_DATA;
     }
-    NewEntries[I] = OldEntries[I];
-    Print(L"XSDT[%03u] %c%c%c%c len=%u addr=%016lx\n", (UINT32)I,
-      (CHAR16)(Table->Signature & 0xFF),
-      (CHAR16)((Table->Signature >> 8) & 0xFF),
-      (CHAR16)((Table->Signature >> 16) & 0xFF),
-      (CHAR16)((Table->Signature >> 24) & 0xFF),
-      Table->Length, OldEntries[I]);
     if (Table->Signature == ACPI_SIG_FADT) {
-      UINT32 Dsdt32 = 0;
-      UINT64 Dsdt64 = 0;
-      Fadt = Table;
+      OldFadt = Table;
+      FadtIndex = I;
       ++FadtCount;
-      if (Fadt->Length >= 44) CopyMem(&Dsdt32, (UINT8 *)Fadt + 40, sizeof(Dsdt32));
-      if (Fadt->Length >= 148) CopyMem(&Dsdt64, (UINT8 *)Fadt + 140, sizeof(Dsdt64));
-      DsdtAddress = (Dsdt64 != 0) ? Dsdt64 : Dsdt32;
     }
   }
+  if (FadtCount != 1 || FadtIndex == MAX_UINTN) {
+    Print(L"ERROR: expected exactly one FADT in XSDT; found %u.\n", (UINT32)FadtCount);
+    return EFI_COMPROMISED_DATA;
+  }
+  OldFadt = (T7500_ACPI_HEADER *)(UINTN)OldEntries[FadtIndex];
+  FadtLength = OldFadt->Length;
+  if (FadtLength < FADT_MIN_LENGTH || FadtLength > 4096) {
+    Print(L"ERROR: FADT length %u cannot safely update both DSDT pointers.\n",
+          (UINT32)FadtLength);
+    return EFI_UNSUPPORTED;
+  }
+  CopyMem(&Dsdt32, (UINT8 *)OldFadt + FADT_DSDT_OFFSET, sizeof(Dsdt32));
+  CopyMem(&Dsdt64, (UINT8 *)OldFadt + FADT_X_DSDT_OFFSET, sizeof(Dsdt64));
+  OldDsdtAddress = (Dsdt64 != 0) ? Dsdt64 : Dsdt32;
+  if (OldDsdtAddress == 0) {
+    Print(L"ERROR: firmware FADT has no DSDT pointer.\n");
+    return EFI_COMPROMISED_DATA;
+  }
+
+  XsdtLength = sizeof(T7500_ACPI_HEADER) + EntryCount * sizeof(UINT64);
+  RsdpOffset = 0;
+  XsdtOffset = ALIGN_VALUE(sizeof(T7500_RSDP), 16);
+  FadtOffset = ALIGN_VALUE(XsdtOffset + XsdtLength, 16);
+  DsdtOffset = ALIGN_VALUE(FadtOffset + FadtLength, 16);
+  TotalBytes = DsdtOffset + DsdtLength;
+  Pages = EFI_SIZE_TO_PAGES(TotalBytes);
+
+  // Keep the DSDT below 4 GiB so both legacy FADT.DSDT and X_DSDT can agree.
+  Status = gBS->AllocatePages(AllocateMaxAddress, EfiACPIReclaimMemory,
+                              Pages, &MaxAddress);
+  if (EFI_ERROR(Status)) {
+    Print(L"ERROR: cannot allocate ACPI reclaim pages below 4 GiB: %r\n", Status);
+    return Status;
+  }
+  Allocation = MaxAddress;
+  Base = (UINT8 *)(UINTN)Allocation;
+  ZeroMem(Base, EFI_PAGES_TO_SIZE(Pages));
+  NewRsdp = (T7500_RSDP *)(Base + RsdpOffset);
+  NewXsdt = (T7500_ACPI_HEADER *)(Base + XsdtOffset);
+  NewFadt = (T7500_ACPI_HEADER *)(Base + FadtOffset);
+  NewDsdt = (T7500_ACPI_HEADER *)(Base + DsdtOffset);
+
+  CopyMem(NewDsdt, gT7500DsdtAml, DsdtLength);
+  CopyMem(NewFadt, OldFadt, FadtLength);
+  CopyMem(NewXsdt, OldXsdt, sizeof(T7500_ACPI_HEADER));
+  NewXsdt->Length = (UINT32)XsdtLength;
+  NewXsdt->Checksum = 0;
+  NewEntries = (UINT64 *)((UINT8 *)NewXsdt + sizeof(T7500_ACPI_HEADER));
+  for (I = 0; I < EntryCount; ++I) NewEntries[I] = OldEntries[I];
+  NewEntries[FadtIndex] = (UINT64)(UINTN)NewFadt;
+
+  Dsdt32 = (UINT32)(UINTN)NewDsdt;
+  Dsdt64 = (UINT64)(UINTN)NewDsdt;
+  CopyMem((UINT8 *)NewFadt + FADT_DSDT_OFFSET, &Dsdt32, sizeof(Dsdt32));
+  CopyMem((UINT8 *)NewFadt + FADT_X_DSDT_OFFSET, &Dsdt64, sizeof(Dsdt64));
+  NewFadt->Checksum = 0;
+  NewFadt->Checksum = Checksum8(NewFadt, FadtLength);
   NewXsdt->Checksum = Checksum8(NewXsdt, XsdtLength);
-  if (DsdtAddress != 0) {
-    Dsdt = (T7500_ACPI_HEADER *)(UINTN)DsdtAddress;
-    if (Dsdt->Signature == ACPI_SIG_DSDT &&
-        Dsdt->Length >= sizeof(T7500_ACPI_HEADER)) {
-      Print(L"FADT->DSDT addr=%016lx len=%u rev=%u checksum=%s\n",
-        DsdtAddress, Dsdt->Length, Dsdt->Revision,
-        ChecksumValid(Dsdt, Dsdt->Length) ? L"valid" : L"INVALID");
-    } else {
-      Print(L"WARNING: FADT DSDT pointer does not reference a valid DSDT header.\n");
-    }
-  } else Print(L"WARNING: No DSDT pointer found in FADT.\n");
 
   CopyMem(NewRsdp, OldRsdp, sizeof(T7500_RSDP));
   NewRsdp->Signature = ACPI_SIG_RSDP;
   NewRsdp->Revision = 2;
   NewRsdp->Length = sizeof(T7500_RSDP);
+  NewRsdp->RsdtAddress = 0; // advertise the private XSDT only; no stale RSDT path
   NewRsdp->XsdtAddress = (UINT64)(UINTN)NewXsdt;
   NewRsdp->Checksum = 0;
   NewRsdp->ExtendedChecksum = 0;
   NewRsdp->Checksum = Checksum8(NewRsdp, 20);
   NewRsdp->ExtendedChecksum = Checksum8(NewRsdp, sizeof(T7500_RSDP));
 
-  Print(L"Original RSDP=%p XSDT=%p entries=%u FADT=%u\n",
-    OldRsdp, OldXsdt, (UINT32)EntryCount, (UINT32)FadtCount);
-  Print(L"Private RSDP=%p XSDT=%p len=%u\n", NewRsdp, NewXsdt, (UINT32)XsdtLength);
-  Print(L"NOTICE: original table payloads retained; DSDT and PCI0._CRS are NOT changed.\n");
+  if (!ChecksumValid(NewDsdt, DsdtLength) ||
+      !ChecksumValid(NewFadt, FadtLength) ||
+      !ChecksumValid(NewXsdt, XsdtLength) ||
+      !ChecksumValid(NewRsdp, sizeof(T7500_RSDP))) {
+    gBS->FreePages(Allocation, Pages);
+    Print(L"ERROR: private ACPI table checksum self-test failed.\n");
+    return EFI_COMPROMISED_DATA;
+  }
+
+  Print(L"Original DSDT=%016lx; embedded DSDT=%p len=%u checksum=valid\n",
+        OldDsdtAddress, NewDsdt, (UINT32)DsdtLength);
+  Print(L"Cloned FADT=%p len=%u; both DSDT pointers updated.\n",
+        NewFadt, (UINT32)FadtLength);
+  Print(L"Private XSDT=%p entries=%u; original non-FADT tables retained.\n",
+        NewXsdt, (UINT32)EntryCount);
+  Print(L"Original firmware ACPI tables remain untouched in memory.\n");
 
   Status = gBS->InstallConfigurationTable(&gEfiAcpi20TableGuid, NewRsdp);
   if (EFI_ERROR(Status)) {
     gBS->FreePages(Allocation, Pages);
+    Print(L"ERROR: installing private ACPI 2.0 root failed: %r\n", Status);
     return Status;
   }
   Status = gBS->InstallConfigurationTable(&gEfiAcpiTableGuid, NewRsdp);
   if (EFI_ERROR(Status)) {
-    Print(L"WARNING: ACPI 2.0 installed but ACPI 1.0 alias update failed: %r\n", Status);
+    Print(L"WARNING: ACPI 2.0 root is installed but ACPI 1.0 alias update failed: %r\n", Status);
     return Status;
   }
-  Print(L"PASS: private ACPI RSDP/XSDT installed; backing pages use ACPI reclaim memory.\n");
+  Print(L"PASS: embedded Root Port 3 DSDT is now advertised through private RSDP/XSDT.\n");
   return EFI_SUCCESS;
 }
+
 EFI_STATUS EFIAPI UefiMain(IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable) {
   (VOID)ImageHandle;
   (VOID)SystemTable;
-  Print(L"\n=== T7500 ACPI ROOT HANDOFF STAGE 1 ===\n");
+  Print(L"\n=== T7500 ROOT PORT 3 ACPI DSDT HANDOFF ===\n");
   return InstallPrivateRoot();
 }
