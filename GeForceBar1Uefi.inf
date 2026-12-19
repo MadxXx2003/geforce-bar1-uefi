@@ -22,7 +22,6 @@
   UefiBootServicesTableLib
   UefiLib
   MemoryAllocationLib
-  BaseMemoryLib
   PrintLib
   DevicePathLib
 [Protocols]
