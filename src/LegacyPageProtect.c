@@ -28,6 +28,18 @@ typedef struct {
   UINT64 TableAddress;
 } PT_LEAF;
 
+STATIC VOID
+FlushTlbPage(IN UINT64 Address)
+{
+#if defined(__GNUC__) || defined(__clang__)
+  __asm__ __volatile__("invlpg (%0)" : : "r"((VOID *)(UINTN)Address) : "memory");
+#else
+  // Reloading CR3 flushes non-global translations on toolchains without
+  // an INVLPG intrinsic. The project CI currently targets GCC/X64.
+  AsmWriteCr3(AsmReadCr3());
+#endif
+}
+
 STATIC UINTN
 PagingLevels(VOID)
 {
@@ -173,7 +185,7 @@ SplitOneGigabytePage(IN PT_LEAF *Leaf)
 
   NewEntry = NewTable | (OldEntry & PT_PARENT_FLAGS);
   *Leaf->Entry = NewEntry;
-  AsmInvlpg((VOID *)(UINTN)(Leaf->Translation & ~(PT_1G_SIZE - 1)));
+  FlushTlbPage(Leaf->Translation & ~(PT_1G_SIZE - 1));
   Bar1LogPrint(L"PAGE TABLE: split identity 1-GiB mapping at %016lx into 512 2-MiB entries.\n",
                Leaf->Translation & ~(PT_1G_SIZE - 1));
   return EFI_SUCCESS;
@@ -214,7 +226,7 @@ SplitTwoMegabytePage(IN PT_LEAF *Leaf)
 
   NewEntry = NewTable | (OldEntry & PT_PARENT_FLAGS);
   *Leaf->Entry = NewEntry;
-  AsmInvlpg((VOID *)(UINTN)(Leaf->Translation & ~(PT_2M_SIZE - 1)));
+  FlushTlbPage(Leaf->Translation & ~(PT_2M_SIZE - 1));
   Bar1LogPrint(L"PAGE TABLE: split identity 2-MiB mapping at %016lx into 512 4-KiB entries.\n",
                Leaf->Translation & ~(PT_2M_SIZE - 1));
   return EFI_SUCCESS;
@@ -284,7 +296,7 @@ LegacyProtectIdentityRange(
       if (Status == EFI_NO_MAPPING) {
         // Flush even pre-existing/protocol-created non-present mappings so
         // no stale translation survives on the current processor.
-        AsmInvlpg((VOID *)(UINTN)Address);
+        FlushTlbPage(Address);
         ++Absent;
         break;
       }
