@@ -226,27 +226,31 @@ EFIAPI
 LegacyInspectIdentityRange(
   IN EFI_PHYSICAL_ADDRESS Base,
   IN UINT64 Length,
-  OUT BOOLEAN *AllMapped
+  OUT BOOLEAN *AllMapped,
+  OUT BOOLEAN *AllWritable
   )
 {
   UINT64 Address, End;
   PT_LEAF Leaf;
   EFI_STATUS Status;
 
-  if (AllMapped == NULL || Length == 0 ||
+  if (AllMapped == NULL || AllWritable == NULL || Length == 0 ||
       (Base & (EFI_PAGE_SIZE - 1)) != 0 ||
       (Length & (EFI_PAGE_SIZE - 1)) != 0 ||
       Base > MAX_UINT64 - Length) return EFI_INVALID_PARAMETER;
 
   *AllMapped = TRUE;
+  *AllWritable = TRUE;
   End = Base + Length;
   for (Address = Base; Address < End; Address += EFI_PAGE_SIZE) {
     Status = WalkIdentity(Address, &Leaf);
     if (Status == EFI_NO_MAPPING) {
       *AllMapped = FALSE;
+      *AllWritable = FALSE;
       return EFI_SUCCESS;
     }
     if (EFI_ERROR(Status)) return Status;
+    if (!Leaf.Writable) *AllWritable = FALSE;
   }
   return EFI_SUCCESS;
 }
