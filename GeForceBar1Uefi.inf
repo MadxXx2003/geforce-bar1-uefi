@@ -12,10 +12,13 @@
   src/GeForceBar1Uefi.c
   src/Bar1Log.c
   src/AmdLinuxMap.c
+  src/LegacyPageProtect.c
 [Packages]
   MdePkg/MdePkg.dec
 [LibraryClasses]
   UefiApplicationEntryPoint
+  BaseLib
+  BaseMemoryLib
   UefiBootServicesTableLib
   UefiLib
   MemoryAllocationLib
