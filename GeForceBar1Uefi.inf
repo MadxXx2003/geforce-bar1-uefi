@@ -31,3 +31,7 @@
   gEfiMemoryAttributeProtocolGuid
   gEfiCpuArchProtocolGuid
   gEfiPciIoProtocolGuid
+
+[Guids]
+  gEfiAcpiTableGuid
+  gEfiAcpi20TableGuid
