@@ -1,68 +1,78 @@
 # T7500 RX 570 Linux PCI resource-map emulation
 
 Experimental Clover UEFI application for the legacy-BIOS Dell Precision T7500.
-The transaction is based on the successful Linux allocation and is limited to
-Root Port 7 (00:07.0), RX 570 (04:00.0), and HDMI audio (04:00.1).
+Clover supplies the UEFI environment; the application returns to Clover after
+programming and read-back verification. It does not chainload an operating
+system.
 
-## Target resource map
+## Current physical topology and Linux target
 
-| Function | Resource | Target |
+The current test card is in the Slot #2 path:
+
+`PCI0 (segment 0, bus 00) -> 00:03.0 (Intel 5520 Root Port 3, 8086:340A)
+-> bus 03 -> 03:00.0 RX 570 + 03:00.1 HDMI audio`.
+
+Root Port 7 at `00:07.0` is empty in this topology and is not modified.
+
+The reference audit is
+[`logs/t7500-pcie-audit.txt`](https://github.com/MadxXx2003/geforce-bar1-uefi/blob/amd-rx570-global-resource-audit/logs/t7500-pcie-audit.txt).
+That Linux boot used `pci=nocrs,realloc=on,resource_alignment=32@0000:00:03.0`.
+It therefore records Linux's forced/reallocated target, not the untouched
+firmware allocation or proof that Windows will accept the map.
+
+| Function | Resource | Linux target |
 |---|---|---|
-| Root Port 7 | Bus numbers | primary 00, secondary 04, subordinate 04 |
-| Root Port 7 | I/O window | 0000D000-0000DFFF |
-| Root Port 7 | Non-prefetchable MMIO | F7C00000-F7DFFFFF |
-| Root Port 7 | 64-bit prefetchable MMIO | 300000000-47FFFFFFF |
+| Root Port 3 | Bus numbers | primary 00, secondary 03, subordinate 03 |
+| Root Port 3 | I/O window | 0000D000-0000DFFF |
+| Root Port 3 | Non-prefetchable MMIO | DC000000-DC0FFFFF (1 MiB) |
+| Root Port 3 | 64-bit prefetchable MMIO | 300000000-47FFFFFFF (6 GiB) |
 | RX 570 | BAR0 | 4 GiB at 300000000 |
 | RX 570 | BAR2 | 2 MiB at 400000000 |
-| RX 570 | BAR4 | I/O at DC00 (unchanged) |
-| RX 570 | BAR5 | 256 KiB at F7CC0000 |
-| HDMI audio | BAR0 | 16 KiB at F7CBC000 |
+| RX 570 | BAR4 | I/O at DC00 |
+| RX 570 | BAR5 | 256 KiB at DC000000 |
+| HDMI audio | BAR0 | 16 KiB at DC040000 |
 
-The 64-bit prefetch-window encoding for the 12-GiB through 18-GiB aperture is
-low dword 0x7FF10001, upper base 0x00000003, upper limit 0x00000004.
-The limit field is 0x7FF in 1-MiB units; 0x00110001 is not the correct
-encoding for this 6-GiB window.
+For the 12-GiB through 18-GiB prefetchable aperture, the bridge register
+encoding is low dword `0x7FF10001`, upper base `0x00000003`, and upper
+limit `0x00000004`. The 1-MiB non-prefetchable window encoding is
+`0xDC00DC00`; the 16-bit I/O window encoding is `0x0000D0D0`.
 
-## Transaction behavior
+## Transaction safeguards
 
-- Requires Intel 8086:340E at 00:07.0, AMD 1002:67DF at 04:00.0, and AMD
-  1002:AAF0 at 04:00.1, plus bus numbering 00/04/04.
-- Requires BAR0 ReBAR support for the 4-GiB selector (12).
-- Accepts the captured starting endpoint BAR/ReBAR and prefetch-window state,
-  or recognizes the exact target state and performs read-only verification.
-- Snapshots touched BARs, ReBAR control, bridge windows, and endpoint command
-  registers before writing.
-- Disables GPU/audio memory decoding, resizes and relocates BAR0/BAR2/BAR5
-  and audio BAR0, then programs only Root Port 7's three resource windows.
-- Reads back the registers and checks the complete target map before
-  restoring endpoint memory decoding.
-- Verifies GPU/audio memory decoding is disabled before BAR changes and
-  verifies both endpoint command registers are restored after the transaction.
-- Attempts rollback on failure. If rollback fails, do not chainboot; power
-  cycle and inspect the PCI state.
-- Does not modify other bridges/devices, ACPI tables, root-bridge _CRS,
-  Clover's root-bridge descriptors, or Windows resource descriptions.
+- Identifies and validates the exact PCI IDs and BDFs for Root Port 3, RX 570,
+  and HDMI audio; it refuses the old Root Port 7 topology.
+- Confirms BAR0 supports the 4-GiB ReBAR size and checks BAR attribute types.
+- Captures original endpoint BARs, ReBAR control, bridge windows, and command
+  registers dynamically; it does not assume the old Slot #4 BAR addresses are
+  the Slot #2 firmware baseline.
+- Disables GPU I/O and memory decoding, audio memory decoding, and bridge
+  I/O/memory forwarding before changing resources.
+- Programs BAR0, BAR2, BAR4, BAR5, audio BAR0, and only Root Port 3's I/O,
+  non-prefetchable, and prefetchable windows.
+- Reads back the complete target map before restoring the original command
+  registers. It attempts rollback on any transaction failure.
+- If rollback fails, do not chainboot; power-cycle and inspect the PCI state.
 
-## Important limitations
+## Important Windows / ACPI limitation
 
-This reproduces the final PCI configuration-space assignments observed under
-Linux. It does not reproduce Linux's global pci=nocrs/realloc=on enumeration
-algorithm, host-bridge resource negotiation, ACPI _CRS changes, or OS-level
-resource reservation. The Linux run ignored ACPI host-bridge windows; this
-EFI application does not repair Clover's root-bridge descriptor list and
-cannot guarantee Windows will accept the resulting map.
+This application writes PCI configuration-space BARs and Root Port 3 windows.
+It does **not** modify the `PCI0` ACPI root bridge `_CRS`, Clover's root-bridge
+resource descriptors, or the Windows resource allocator. The successful Linux
+map was obtained while Linux ignored ACPI host-bridge windows. Consequently,
+the application can reproduce the endpoint/bridge register map but cannot by
+itself guarantee that Windows will reserve the 12-18-GiB prefetchable aperture
+or resolve Code 12.
 
-The Linux kernel log described the prefetch window as 64-bit while one lspci
-rendering annotated it as 32-bit. This application writes the 64-bit
-register encoding. Raw config-space validation is still required to confirm
-the hardware's actual decode behavior.
+The ACPI root-bridge resource descriptors must be audited independently before
+attempting to claim a Windows fix. Do not infer their contents from this
+Linux-forced map.
 
 ## Build and test
 
-GitHub Actions builds GeForceBar1Uefi.efi. Place the artifact on a FAT32
+GitHub Actions builds `GeForceBar1Uefi.efi`. Place the artifact on a FAT32
 volume visible to Clover and launch it from Clover's UEFI Shell or app
-browser. Review bar1-log.txt before booting an OS. The application returns
-to Clover and does not automatically chainload Windows or Linux.
+browser. Review `bar1-log.txt` before booting Windows. The application returns
+to Clover; Windows chainloading remains a separate, unimplemented step.
 
 This is experimental firmware-level PCI programming. Keep a recovery path
-available; successful register read-back alone does not prove OS acceptance.
+available. Successful register read-back is not proof of OS resource acceptance.

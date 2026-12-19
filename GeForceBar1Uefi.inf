@@ -1,24 +1,20 @@
 ## @file
-# GeForce BAR1 UEFI application
+# T7500 AMD RX 570 PCI resource-map application
 #
-# Copyright (c) 2026, Project Contributors.
 # SPDX-License-Identifier: GPL-3.0-or-later
-#
+
 [Defines]
   INF_VERSION                    = 0x0001001B
   BASE_NAME                      = GeForceBar1Uefi
   FILE_GUID                      = 2F7E4B31-9E8D-4C1B-A64D-4A17D81A9B20
   MODULE_TYPE                    = UEFI_APPLICATION
-  VERSION_STRING                 = 1.0
+  VERSION_STRING                 = 1.1
   ENTRY_POINT                    = UefiMain
 
 [Sources]
   src/GeForceBar1Uefi.c
   src/Bar1Log.c
-  src/AmdRx570.c
   src/AmdLinuxMap.c
-  src/AmdGop.c
-  src/AmdVbe.c
 
 [Packages]
   MdePkg/MdePkg.dec
@@ -29,17 +25,9 @@
   UefiLib
   MemoryAllocationLib
   BaseMemoryLib
-  BaseLib
-  DevicePathLib
   PrintLib
 
 [Protocols]
   gEfiLoadedImageProtocolGuid
   gEfiSimpleFileSystemProtocolGuid
   gEfiPciIoProtocolGuid
-  gEfiGraphicsOutputProtocolGuid
-  gEfiDevicePathProtocolGuid
-  gEfiDriverBindingProtocolGuid
-  gEfiPciRootBridgeIoProtocolGuid
-  gEfiPciHostBridgeResourceAllocationProtocolGuid
-  gEfiAcpiTableProtocolGuid
