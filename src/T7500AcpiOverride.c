@@ -11,6 +11,7 @@
 
 #define ACPI_SIG_RSDP SIGNATURE_64('R','S','D',' ','P','T','R',' ')
 #define ACPI_SIG_XSDT SIGNATURE_32('X','S','D','T')
+#define ACPI_SIG_RSDT SIGNATURE_32('R','S','D','T')
 #define ACPI_SIG_FADT SIGNATURE_32('F','A','C','P')
 #define ACPI_SIG_DSDT SIGNATURE_32('D','S','D','T')
 #define ACPI_MAX_TABLES 256
@@ -76,14 +77,18 @@ STATIC T7500_RSDP *FindRsdp(VOID) {
 
 STATIC EFI_STATUS InstallPrivateRoot(VOID) {
   T7500_RSDP *OldRsdp, *NewRsdp;
-  T7500_ACPI_HEADER *OldXsdt, *NewXsdt, *OldFadt, *NewFadt, *NewDsdt;
+  T7500_ACPI_HEADER *OldXsdt, *NewXsdt, *OldRsdt, *NewRsdt;
+  T7500_ACPI_HEADER *OldFadt, *NewFadt, *NewDsdt;
   UINT64 *OldEntries, *NewEntries;
+  UINT32 *OldRsdtEntries, *NewRsdtEntries;
   EFI_PHYSICAL_ADDRESS Allocation = 0, MaxAddress = 0xFFFFFFFFULL;
-  UINTN EntryCount, XsdtLength, FadtLength, DsdtLength, TotalBytes, Pages;
-  UINTN RsdpOffset, XsdtOffset, FadtOffset, DsdtOffset, I, FadtIndex = MAX_UINTN;
+  UINTN EntryCount, XsdtLength, RsdtCount, RsdtLength;
+  UINTN FadtLength, DsdtLength, TotalBytes, Pages;
+  UINTN RsdpOffset, XsdtOffset, RsdtOffset, FadtOffset, DsdtOffset;
+  UINTN I, FadtIndex = MAX_UINTN, RsdtFadtIndex = MAX_UINTN;
   UINT8 *Base;
   EFI_STATUS Status;
-  UINTN FadtCount = 0;
+  UINTN FadtCount = 0, RsdtFadtCount = 0;
   UINT64 OldDsdtAddress = 0;
   UINT32 Dsdt32;
   UINT64 Dsdt64;
@@ -115,6 +120,33 @@ STATIC EFI_STATUS InstallPrivateRoot(VOID) {
     Print(L"ERROR: Original XSDT malformed or checksum-invalid.\n");
     return EFI_COMPROMISED_DATA;
   }
+  OldRsdt = (T7500_ACPI_HEADER *)(UINTN)OldRsdp->RsdtAddress;
+  if (OldRsdt == NULL || OldRsdt->Signature != ACPI_SIG_RSDT ||
+      OldRsdt->Length < sizeof(T7500_ACPI_HEADER) ||
+      OldRsdt->Length > sizeof(T7500_ACPI_HEADER) + ACPI_MAX_TABLES * sizeof(UINT32) ||
+      ((OldRsdt->Length - sizeof(T7500_ACPI_HEADER)) % sizeof(UINT32)) != 0 ||
+      !ChecksumValid(OldRsdt, OldRsdt->Length)) {
+    Print(L"ERROR: Original RSDT malformed or checksum-invalid.\\n");
+    return EFI_COMPROMISED_DATA;
+  }
+  RsdtCount = (OldRsdt->Length - sizeof(T7500_ACPI_HEADER)) / sizeof(UINT32);
+  if (RsdtCount == 0 || RsdtCount > ACPI_MAX_TABLES) return EFI_COMPROMISED_DATA;
+  OldRsdtEntries = (UINT32 *)((UINT8 *)OldRsdt + sizeof(T7500_ACPI_HEADER));
+  for (I = 0; I < RsdtCount; ++I) {
+    T7500_ACPI_HEADER *Table = (T7500_ACPI_HEADER *)(UINTN)OldRsdtEntries[I];
+    if (Table == NULL || Table->Length < sizeof(T7500_ACPI_HEADER))
+      return EFI_COMPROMISED_DATA;
+    if (Table->Signature == ACPI_SIG_FADT) {
+      RsdtFadtIndex = I;
+      ++RsdtFadtCount;
+    }
+  }
+  if (RsdtFadtCount != 1 || RsdtFadtIndex == MAX_UINTN) {
+    Print(L"ERROR: expected exactly one FADT in RSDT; found %u.\\n",
+          (UINT32)RsdtFadtCount);
+    return EFI_COMPROMISED_DATA;
+  }
+
   EntryCount = (OldXsdt->Length - sizeof(T7500_ACPI_HEADER)) / sizeof(UINT64);
   if (EntryCount == 0 || EntryCount > ACPI_MAX_TABLES) return EFI_COMPROMISED_DATA;
   OldEntries = (UINT64 *)((UINT8 *)OldXsdt + sizeof(T7500_ACPI_HEADER));
@@ -152,7 +184,9 @@ STATIC EFI_STATUS InstallPrivateRoot(VOID) {
   XsdtLength = sizeof(T7500_ACPI_HEADER) + EntryCount * sizeof(UINT64);
   RsdpOffset = 0;
   XsdtOffset = ALIGN_VALUE(sizeof(T7500_RSDP), 16);
-  FadtOffset = ALIGN_VALUE(XsdtOffset + XsdtLength, 16);
+  RsdtLength = sizeof(T7500_ACPI_HEADER) + RsdtCount * sizeof(UINT32);
+  RsdtOffset = ALIGN_VALUE(XsdtOffset + XsdtLength, 16);
+  FadtOffset = ALIGN_VALUE(RsdtOffset + RsdtLength, 16);
   DsdtOffset = ALIGN_VALUE(FadtOffset + FadtLength, 16);
   TotalBytes = DsdtOffset + DsdtLength;
   Pages = EFI_SIZE_TO_PAGES(TotalBytes);
@@ -169,6 +203,7 @@ STATIC EFI_STATUS InstallPrivateRoot(VOID) {
   ZeroMem(Base, EFI_PAGES_TO_SIZE(Pages));
   NewRsdp = (T7500_RSDP *)(Base + RsdpOffset);
   NewXsdt = (T7500_ACPI_HEADER *)(Base + XsdtOffset);
+  NewRsdt = (T7500_ACPI_HEADER *)(Base + RsdtOffset);
   NewFadt = (T7500_ACPI_HEADER *)(Base + FadtOffset);
   NewDsdt = (T7500_ACPI_HEADER *)(Base + DsdtOffset);
 
@@ -180,6 +215,14 @@ STATIC EFI_STATUS InstallPrivateRoot(VOID) {
   NewEntries = (UINT64 *)((UINT8 *)NewXsdt + sizeof(T7500_ACPI_HEADER));
   for (I = 0; I < EntryCount; ++I) NewEntries[I] = OldEntries[I];
   NewEntries[FadtIndex] = (UINT64)(UINTN)NewFadt;
+
+  CopyMem(NewRsdt, OldRsdt, sizeof(T7500_ACPI_HEADER));
+  NewRsdt->Length = (UINT32)RsdtLength;
+  NewRsdt->Checksum = 0;
+  NewRsdtEntries = (UINT32 *)((UINT8 *)NewRsdt + sizeof(T7500_ACPI_HEADER));
+  for (I = 0; I < RsdtCount; ++I) NewRsdtEntries[I] = OldRsdtEntries[I];
+  NewRsdtEntries[RsdtFadtIndex] = (UINT32)(UINTN)NewFadt;
+  NewRsdt->Checksum = Checksum8(NewRsdt, RsdtLength);
 
   Dsdt32 = (UINT32)(UINTN)NewDsdt;
   Dsdt64 = (UINT64)(UINTN)NewDsdt;
@@ -193,7 +236,7 @@ STATIC EFI_STATUS InstallPrivateRoot(VOID) {
   NewRsdp->Signature = ACPI_SIG_RSDP;
   NewRsdp->Revision = 2;
   NewRsdp->Length = sizeof(T7500_RSDP);
-  NewRsdp->RsdtAddress = 0; // advertise the private XSDT only; no stale RSDT path
+  NewRsdp->RsdtAddress = (UINT32)(UINTN)NewRsdt;
   NewRsdp->XsdtAddress = (UINT64)(UINTN)NewXsdt;
   NewRsdp->Checksum = 0;
   NewRsdp->ExtendedChecksum = 0;
@@ -203,6 +246,7 @@ STATIC EFI_STATUS InstallPrivateRoot(VOID) {
   if (!ChecksumValid(NewDsdt, DsdtLength) ||
       !ChecksumValid(NewFadt, FadtLength) ||
       !ChecksumValid(NewXsdt, XsdtLength) ||
+      !ChecksumValid(NewRsdt, RsdtLength) ||
       !ChecksumValid(NewRsdp, sizeof(T7500_RSDP))) {
     gBS->FreePages(Allocation, Pages);
     Print(L"ERROR: private ACPI table checksum self-test failed.\n");
@@ -213,8 +257,8 @@ STATIC EFI_STATUS InstallPrivateRoot(VOID) {
         OldDsdtAddress, NewDsdt, (UINT32)DsdtLength);
   Print(L"Cloned FADT=%p len=%u; both DSDT pointers updated.\n",
         NewFadt, (UINT32)FadtLength);
-  Print(L"Private XSDT=%p entries=%u; original non-FADT tables retained.\n",
-        NewXsdt, (UINT32)EntryCount);
+  Print(L"Private XSDT=%p entries=%u; RSDT=%p entries=%u.\n",
+        NewXsdt, (UINT32)EntryCount, NewRsdt, (UINT32)RsdtCount);
   Print(L"Original firmware ACPI tables remain untouched in memory.\n");
 
   Status = gBS->InstallConfigurationTable(&gEfiAcpi20TableGuid, NewRsdp);
