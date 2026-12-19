@@ -65,11 +65,12 @@ jobs:
           ./acpica-src/generate/unix/bin/iasl -p build/dsdt-rootport3-pci0-crs-candidate acpi/dsdt-rootport3-pci0-crs-candidate.dsl
           test -s build/dsdt-rootport3-pci0-crs-candidate.aml
           ./acpica-src/generate/unix/bin/iasl -d -p build/dsdt-rootport3-pci0-crs-verify build/dsdt-rootport3-pci0-crs-candidate.aml
-          grep -q '0x0000000300000000' build/dsdt-rootport3-pci0-crs-verify.dsl
-          grep -q '0x000000047FFFFFFF' build/dsdt-rootport3-pci0-crs-verify.dsl
+          # ACPICA may normalize hexadecimal case and leading zeroes on disassembly.
+          grep -Eiq '0x0*0000000300000000' build/dsdt-rootport3-pci0-crs-verify.dsl
+          grep -Eiq '0x0*000000047fffffff' build/dsdt-rootport3-pci0-crs-verify.dsl
           grep -q 'Device (PCI0)' build/dsdt-rootport3-pci0-crs-verify.dsl
           grep -q 'Method (_CRS' build/dsdt-rootport3-pci0-crs-verify.dsl
-          grep -q 'Buffer (0x01A2)' build/dsdt-rootport3-pci0-crs-verify.dsl
+          grep -Eiq 'Buffer \(0x0*1a2\)' build/dsdt-rootport3-pci0-crs-verify.dsl
           xxd -i -n gT7500DsdtAml build/dsdt-rootport3-pci0-crs-candidate.aml > edk2/GeForceBar1Uefi/src/T7500DsdtAml.h
           grep -q 'gT7500DsdtAml_len' edk2/GeForceBar1Uefi/src/T7500DsdtAml.h
           echo "Embedded DSDT AML bytes: $(stat -c%s build/dsdt-rootport3-pci0-crs-candidate.aml)"
