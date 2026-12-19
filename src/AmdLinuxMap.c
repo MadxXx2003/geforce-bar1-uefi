@@ -330,9 +330,9 @@ RunAmdLinuxMapTransaction(IN EFI_HANDLE ImageHandle)
   // Disable memory decoding on both endpoint functions before moving any BAR.
   Status = MapWrite16(Gpu.Io, CFG_COMMAND, (UINT16)(Old.GpuCommand & ~PCI_COMMAND_MEMORY));
   if (EFI_ERROR(Status)) goto Done;
+  Changed = TRUE;
   Status = MapWrite16(Audio.Io, CFG_COMMAND, (UINT16)(Old.AudioCommand & ~PCI_COMMAND_MEMORY));
   if (EFI_ERROR(Status)) goto Rollback;
-  Changed = TRUE;
 
   // ReBAR selector 12 is 4 GiB. Preserve all other control bits.
   NewCtrl = (Old.RebarControl & ~(REBAR_SIZE_MASK << REBAR_SIZE_SHIFT)) |
