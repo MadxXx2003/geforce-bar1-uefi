@@ -335,3 +335,54 @@ LegacyProtectIdentityRange(
   *AlreadyAbsentPages = Absent;
   return EFI_SUCCESS;
 }
+
+EFI_STATUS
+EFIAPI
+LegacyRemapIdentityRange(
+  IN EFI_PHYSICAL_ADDRESS Base,
+  IN UINT64 Length,
+  IN EFI_PHYSICAL_ADDRESS ShadowBase
+  )
+{
+  UINT64 Address, End, ShadowAddress, EntryValue;
+  PT_LEAF Leaf;
+  EFI_STATUS Status;
+
+  if (Length == 0 ||
+      (Base & (EFI_PAGE_SIZE - 1)) != 0 ||
+      (Length & (EFI_PAGE_SIZE - 1)) != 0 ||
+      (ShadowBase & (EFI_PAGE_SIZE - 1)) != 0 ||
+      Base > MAX_UINT64 - Length ||
+      ShadowBase > MAX_UINT64 - Length ||
+      (ShadowBase & ~PT_ADDR_4K) != 0) return EFI_INVALID_PARAMETER;
+
+  End = Base + Length;
+  for (Address = Base; Address < End; Address += EFI_PAGE_SIZE) {
+    ShadowAddress = ShadowBase + (Address - Base);
+    for (;;) {
+      Status = WalkIdentity(Address, &Leaf);
+      if (EFI_ERROR(Status)) return Status;
+      if (Leaf.Translation != Address) return EFI_UNSUPPORTED;
+      if (Leaf.Level == 3) {
+        Status = SplitOneGigabytePage(&Leaf);
+        if (EFI_ERROR(Status)) return Status;
+        continue;
+      }
+      if (Leaf.Level == 2) {
+        Status = SplitTwoMegabytePage(&Leaf);
+        if (EFI_ERROR(Status)) return Status;
+        continue;
+      }
+      if (Leaf.Level != 1 || Leaf.Entry == NULL) return EFI_COMPROMISED_DATA;
+      Status = CheckWritableTablePage(Leaf.TableAddress);
+      if (EFI_ERROR(Status)) return Status;
+      EntryValue = *Leaf.Entry;
+      if ((EntryValue & PT_PRESENT) == 0) return EFI_NO_MAPPING;
+      *Leaf.Entry = (EntryValue & ~PT_ADDR_4K) | ShadowAddress;
+      FlushTlbPage(Address);
+      if ((*Leaf.Entry & PT_ADDR_4K) != ShadowAddress) return EFI_DEVICE_ERROR;
+      break;
+    }
+  }
+  return EFI_SUCCESS;
+}
