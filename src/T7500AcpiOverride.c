@@ -15,6 +15,8 @@
 #define ACPI_SIG_RSDT SIGNATURE_32('R','S','D','T')
 #define ACPI_SIG_FADT SIGNATURE_32('F','A','C','P')
 #define ACPI_SIG_DSDT SIGNATURE_32('D','S','D','T')
+#define ACPI_SIG_SSDT SIGNATURE_32('S','S','D','T')
+#define ACPI_SIG_PSDT SIGNATURE_32('P','S','D','T')
 #define ACPI_MAX_TABLES 256
 #define FADT_DSDT_OFFSET 40
 #define FADT_X_DSDT_OFFSET 140
@@ -60,6 +62,14 @@ STATIC BOOLEAN ChecksumValid(CONST VOID *Buffer, UINTN Length) {
   for (I = 0; I < Length; ++I) Sum = (UINT8)(Sum + P[I]);
   return Sum == 0;
 }
+// Firmware AML tables are excluded from the advertised roots. Keep non-AML
+// platform tables (APIC, MCFG, HPET, etc.) required for Windows hardware setup.
+STATIC BOOLEAN IsFirmwareAmlTable(CONST T7500_ACPI_HEADER *Table) {
+  return Table->Signature == ACPI_SIG_DSDT ||
+         Table->Signature == ACPI_SIG_SSDT ||
+         Table->Signature == ACPI_SIG_PSDT;
+}
+
 STATIC T7500_RSDP *FindRsdp(VOID) {
   UINTN I;
   for (I = 0; I < gST->NumberOfTableEntries; ++I) {
@@ -84,6 +94,8 @@ STATIC EFI_STATUS InstallPrivateRoot(VOID) {
   UINT32 *OldRsdtEntries, *NewRsdtEntries;
   EFI_PHYSICAL_ADDRESS Allocation = 0, MaxAddress = 0xFFFFFFFFULL;
   UINTN EntryCount, XsdtLength, RsdtCount, RsdtLength;
+  UINTN NewEntryCount = 0, NewRsdtCount = 0;
+  UINTN DroppedAmlXsdt = 0, DroppedAmlRsdt = 0;
   UINTN FadtLength, DsdtLength, TotalBytes, Pages;
   UINTN RsdpOffset, XsdtOffset, RsdtOffset, FadtOffset, DsdtOffset;
   UINTN I, FadtIndex = MAX_UINTN, RsdtFadtIndex = MAX_UINTN;
@@ -150,6 +162,11 @@ STATIC EFI_STATUS InstallPrivateRoot(VOID) {
           (UINT32)RsdtFadtCount);
     return EFI_COMPROMISED_DATA;
   }
+  for (I = 0; I < RsdtCount; ++I) {
+    T7500_ACPI_HEADER *Table = (T7500_ACPI_HEADER *)(UINTN)OldRsdtEntries[I];
+    if (IsFirmwareAmlTable(Table)) ++DroppedAmlRsdt;
+    else ++NewRsdtCount;
+  }
 
   EntryCount = (OldXsdt->Length - sizeof(T7500_ACPI_HEADER)) / sizeof(UINT64);
   if (EntryCount == 0 || EntryCount > ACPI_MAX_TABLES) return EFI_COMPROMISED_DATA;
@@ -170,6 +187,12 @@ STATIC EFI_STATUS InstallPrivateRoot(VOID) {
     Bar1LogPrint(L"ERROR: expected exactly one FADT in XSDT; found %u.\n", (UINT32)FadtCount);
     return EFI_COMPROMISED_DATA;
   }
+  for (I = 0; I < EntryCount; ++I) {
+    T7500_ACPI_HEADER *Table = (T7500_ACPI_HEADER *)(UINTN)OldEntries[I];
+    if (IsFirmwareAmlTable(Table)) ++DroppedAmlXsdt;
+    else ++NewEntryCount;
+  }
+  if (NewEntryCount == 0 || NewRsdtCount == 0) return EFI_COMPROMISED_DATA;
   OldFadt = (T7500_ACPI_HEADER *)(UINTN)OldEntries[FadtIndex];
   FadtLength = OldFadt->Length;
   if (FadtLength < FADT_MIN_LENGTH || FadtLength > 4096) {
@@ -185,10 +208,10 @@ STATIC EFI_STATUS InstallPrivateRoot(VOID) {
     return EFI_COMPROMISED_DATA;
   }
 
-  XsdtLength = sizeof(T7500_ACPI_HEADER) + EntryCount * sizeof(UINT64);
+  XsdtLength = sizeof(T7500_ACPI_HEADER) + NewEntryCount * sizeof(UINT64);
   RsdpOffset = 0;
   XsdtOffset = ALIGN_VALUE(sizeof(T7500_RSDP), 16);
-  RsdtLength = sizeof(T7500_ACPI_HEADER) + RsdtCount * sizeof(UINT32);
+  RsdtLength = sizeof(T7500_ACPI_HEADER) + NewRsdtCount * sizeof(UINT32);
   RsdtOffset = ALIGN_VALUE(XsdtOffset + XsdtLength, 16);
   FadtOffset = ALIGN_VALUE(RsdtOffset + RsdtLength, 16);
   DsdtOffset = ALIGN_VALUE(FadtOffset + FadtLength, 16);
@@ -217,15 +240,31 @@ STATIC EFI_STATUS InstallPrivateRoot(VOID) {
   NewXsdt->Length = (UINT32)XsdtLength;
   NewXsdt->Checksum = 0;
   NewEntries = (UINT64 *)((UINT8 *)NewXsdt + sizeof(T7500_ACPI_HEADER));
-  for (I = 0; I < EntryCount; ++I) NewEntries[I] = OldEntries[I];
-  NewEntries[FadtIndex] = (UINT64)(UINTN)NewFadt;
+  {
+    UINTN Out = 0;
+    for (I = 0; I < EntryCount; ++I) {
+      T7500_ACPI_HEADER *Table = (T7500_ACPI_HEADER *)(UINTN)OldEntries[I];
+      if (IsFirmwareAmlTable(Table)) continue;
+      NewEntries[Out++] = (Table->Signature == ACPI_SIG_FADT)
+                            ? (UINT64)(UINTN)NewFadt : OldEntries[I];
+    }
+    if (Out != NewEntryCount) return EFI_COMPROMISED_DATA;
+  }
 
   CopyMem(NewRsdt, OldRsdt, sizeof(T7500_ACPI_HEADER));
   NewRsdt->Length = (UINT32)RsdtLength;
   NewRsdt->Checksum = 0;
   NewRsdtEntries = (UINT32 *)((UINT8 *)NewRsdt + sizeof(T7500_ACPI_HEADER));
-  for (I = 0; I < RsdtCount; ++I) NewRsdtEntries[I] = OldRsdtEntries[I];
-  NewRsdtEntries[RsdtFadtIndex] = (UINT32)(UINTN)NewFadt;
+  {
+    UINTN Out = 0;
+    for (I = 0; I < RsdtCount; ++I) {
+      T7500_ACPI_HEADER *Table = (T7500_ACPI_HEADER *)(UINTN)OldRsdtEntries[I];
+      if (IsFirmwareAmlTable(Table)) continue;
+      NewRsdtEntries[Out++] = (Table->Signature == ACPI_SIG_FADT)
+                                ? (UINT32)(UINTN)NewFadt : OldRsdtEntries[I];
+    }
+    if (Out != NewRsdtCount) return EFI_COMPROMISED_DATA;
+  }
   NewRsdt->Checksum = Checksum8(NewRsdt, RsdtLength);
 
   Dsdt32 = (UINT32)(UINTN)NewDsdt;
@@ -262,8 +301,10 @@ STATIC EFI_STATUS InstallPrivateRoot(VOID) {
   Bar1LogPrint(L"Cloned FADT=%p len=%u; both DSDT pointers updated.\n",
         NewFadt, (UINT32)FadtLength);
   Bar1LogPrint(L"Private XSDT=%p entries=%u; RSDT=%p entries=%u.\n",
-        NewXsdt, (UINT32)EntryCount, NewRsdt, (UINT32)RsdtCount);
-  Bar1LogPrint(L"Original firmware ACPI tables remain untouched in memory.\n");
+        NewXsdt, (UINT32)NewEntryCount, NewRsdt, (UINT32)NewRsdtCount);
+  Bar1LogPrint(L"EXCLUSIVE AML ROOT: removed %u XSDT and %u RSDT firmware DSDT/SSDT/PSDT entries.\n",
+        (UINT32)DroppedAmlXsdt, (UINT32)DroppedAmlRsdt);
+  Bar1LogPrint(L"Original firmware AML bytes remain in memory but are not reachable through our advertised roots.\n");
 
   Status = gBS->InstallConfigurationTable(&gEfiAcpi20TableGuid, NewRsdp);
   if (EFI_ERROR(Status)) {
