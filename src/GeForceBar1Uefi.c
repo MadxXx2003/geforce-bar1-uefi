@@ -4,6 +4,7 @@
 #include <Protocol/LoadedImage.h>
 #include <Protocol/SimpleFileSystem.h>
 #include <Protocol/MemoryAttribute.h>
+#include <Protocol/Cpu.h>
 #include <Library/UefiLib.h>
 #include <Library/UefiBootServicesTableLib.h>
 #include <Library/DevicePathLib.h>
@@ -49,18 +50,32 @@ STATIC EFI_STATUS LaunchAcpiOverride(IN EFI_HANDLE ImageHandle) {
 STATIC EFI_STATUS ProtectLegacyAcpiDiscoveryMemory(VOID) {
   EFI_STATUS Status;
   EFI_MEMORY_ATTRIBUTE_PROTOCOL *MemoryAttribute = NULL;
+  EFI_CPU_ARCH_PROTOCOL *CpuArch = NULL;
   EFI_PHYSICAL_ADDRESS EbdaPage;
   EFI_PHYSICAL_ADDRESS LegacyBase = 0xE0000;
   UINT64 Attributes = 0;
   UINT16 EbdaSegment;
   UINT64 EbdaBytes = EFI_PAGE_SIZE;
   UINT64 LegacyBytes = 0x20000;
+  BOOLEAN CanVerify = FALSE;
 
   Status = gBS->LocateProtocol(&gEfiMemoryAttributeProtocolGuid, NULL,
                                (VOID **)&MemoryAttribute);
-  if (EFI_ERROR(Status) || MemoryAttribute == NULL) {
-    Bar1LogPrint(L"LEGACY ACPI PROTECT: Memory Attribute Protocol unavailable: %r\n", Status);
-    return EFI_UNSUPPORTED;
+  if (!EFI_ERROR(Status) && MemoryAttribute != NULL) {
+    CanVerify = TRUE;
+    Bar1LogEvent(L"LEGACY ACPI PROTECT: using EFI_MEMORY_ATTRIBUTE_PROTOCOL");
+  } else {
+    // Clover and other EFI environments may expose the PI CPU architectural
+    // protocol without installing the newer Memory Attribute Protocol.
+    Status = gBS->LocateProtocol(&gEfiCpuArchProtocolGuid, NULL,
+                                 (VOID **)&CpuArch);
+    if (EFI_ERROR(Status) || CpuArch == NULL ||
+        CpuArch->SetMemoryAttributes == NULL) {
+      Bar1LogPrint(L"LEGACY ACPI PROTECT: neither Memory Attribute nor CPU Arch SetMemoryAttributes is available: %r\n",
+                   Status);
+      return EFI_UNSUPPORTED;
+    }
+    Bar1LogEvent(L"LEGACY ACPI PROTECT: using EFI_CPU_ARCH_PROTOCOL.SetMemoryAttributes");
   }
 
   // ACPI specifies that the RSDP may be in the first 1 KiB of the EBDA.
@@ -72,38 +87,53 @@ STATIC EFI_STATUS ProtectLegacyAcpiDiscoveryMemory(VOID) {
   }
   EbdaPage = ((EFI_PHYSICAL_ADDRESS)EbdaSegment << 4) & ~(EFI_PAGE_SIZE - 1);
 
-  Status = MemoryAttribute->SetMemoryAttributes(MemoryAttribute, EbdaPage,
-                                                 EbdaBytes, EFI_MEMORY_RP);
+  if (MemoryAttribute != NULL) {
+    Status = MemoryAttribute->SetMemoryAttributes(MemoryAttribute, EbdaPage,
+                                                   EbdaBytes, EFI_MEMORY_RP);
+  } else {
+    Status = CpuArch->SetMemoryAttributes(CpuArch, EbdaPage,
+                                          EbdaBytes, EFI_MEMORY_RP);
+  }
   if (EFI_ERROR(Status)) {
     Bar1LogPrint(L"LEGACY ACPI PROTECT: EBDA page %016lx RP failed: %r\n",
                  EbdaPage, Status);
     return Status;
   }
-  Status = MemoryAttribute->GetMemoryAttributes(MemoryAttribute, EbdaPage,
-                                                 EbdaBytes, &Attributes);
-  if (EFI_ERROR(Status) || (Attributes & EFI_MEMORY_RP) == 0) {
-    Bar1LogPrint(L"LEGACY ACPI PROTECT: EBDA RP verification failed: %r attrs=%016lx\n",
-                 Status, Attributes);
-    return EFI_SECURITY_VIOLATION;
+  if (CanVerify) {
+    Status = MemoryAttribute->GetMemoryAttributes(MemoryAttribute, EbdaPage,
+                                                   EbdaBytes, &Attributes);
+    if (EFI_ERROR(Status) || (Attributes & EFI_MEMORY_RP) == 0) {
+      Bar1LogPrint(L"LEGACY ACPI PROTECT: EBDA RP verification failed: %r attrs=%016lx\n",
+                   Status, Attributes);
+      return EFI_SECURITY_VIOLATION;
+    }
   }
-  Bar1LogPrint(L"LEGACY ACPI PROTECT: EBDA RSDP scan page %016lx is read-protected.\n",
-               EbdaPage);
+  Bar1LogPrint(L"LEGACY ACPI PROTECT: EBDA RSDP scan page %016lx RP set%s.\n",
+               EbdaPage, CanVerify ? L" and verified" : L" (CPU protocol success)");
 
   Attributes = 0;
-  Status = MemoryAttribute->SetMemoryAttributes(MemoryAttribute, LegacyBase,
-                                                 LegacyBytes, EFI_MEMORY_RP);
+  if (MemoryAttribute != NULL) {
+    Status = MemoryAttribute->SetMemoryAttributes(MemoryAttribute, LegacyBase,
+                                                   LegacyBytes, EFI_MEMORY_RP);
+  } else {
+    Status = CpuArch->SetMemoryAttributes(CpuArch, LegacyBase,
+                                          LegacyBytes, EFI_MEMORY_RP);
+  }
   if (EFI_ERROR(Status)) {
     Bar1LogPrint(L"LEGACY ACPI PROTECT: E0000-FFFFF RP failed: %r\n", Status);
     return Status;
   }
-  Status = MemoryAttribute->GetMemoryAttributes(MemoryAttribute, LegacyBase,
-                                                 LegacyBytes, &Attributes);
-  if (EFI_ERROR(Status) || (Attributes & EFI_MEMORY_RP) == 0) {
-    Bar1LogPrint(L"LEGACY ACPI PROTECT: E0000-FFFFF RP verification failed: %r attrs=%016lx\n",
-                 Status, Attributes);
-    return EFI_SECURITY_VIOLATION;
+  if (CanVerify) {
+    Status = MemoryAttribute->GetMemoryAttributes(MemoryAttribute, LegacyBase,
+                                                   LegacyBytes, &Attributes);
+    if (EFI_ERROR(Status) || (Attributes & EFI_MEMORY_RP) == 0) {
+      Bar1LogPrint(L"LEGACY ACPI PROTECT: E0000-FFFFF RP verification failed: %r attrs=%016lx\n",
+                   Status, Attributes);
+      return EFI_SECURITY_VIOLATION;
+    }
   }
-  Bar1LogPrint(L"LEGACY ACPI PROTECT: E0000-FFFFF is read-protected in current EFI page tables.\n");
+  Bar1LogPrint(L"LEGACY ACPI PROTECT: E0000-FFFFF RP set%s.\n",
+               CanVerify ? L" and verified" : L" (CPU protocol success)");
   Bar1LogPrint(L"WARNING: Windows may replace EFI page tables; this is not a persistent physical-memory firewall.\n");
   return EFI_SUCCESS;
 }
