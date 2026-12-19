@@ -33,8 +33,8 @@ jobs:
         run: |
           git clone --depth 1 https://github.com/acpica/acpica.git acpica-src
           make -C acpica-src/generate/unix
-          test -x acpica-src/generate/unix/iasl
-          acpica-src/generate/unix/iasl -v
+          test -x acpica-src/generate/unix/bin/iasl
+          acpica-src/generate/unix/bin/iasl -v
       - name: Restore EDK2 bootstrap cache
         id: edk2-cache
         uses: actions/cache/restore@v4
@@ -62,9 +62,9 @@ jobs:
           cp GeForceBar1Uefi.inf T7500AcpiOverride.inf edk2/GeForceBar1Uefi/
           cp src/GeForceBar1Uefi.c src/Bar1Log.c src/Bar1Log.h src/AmdLinuxMap.c src/T7500AcpiOverride.c edk2/GeForceBar1Uefi/src/
           mkdir -p build
-          ./acpica-src/generate/unix/iasl -p build/dsdt-rootport3-pci0-crs-candidate acpi/dsdt-rootport3-pci0-crs-candidate.dsl
+          ./acpica-src/generate/unix/bin/iasl -p build/dsdt-rootport3-pci0-crs-candidate acpi/dsdt-rootport3-pci0-crs-candidate.dsl
           test -s build/dsdt-rootport3-pci0-crs-candidate.aml
-          ./acpica-src/generate/unix/iasl -d -p build/dsdt-rootport3-pci0-crs-verify build/dsdt-rootport3-pci0-crs-candidate.aml
+          ./acpica-src/generate/unix/bin/iasl -d -p build/dsdt-rootport3-pci0-crs-verify build/dsdt-rootport3-pci0-crs-candidate.aml
           grep -q '0x0000000300000000' build/dsdt-rootport3-pci0-crs-verify.dsl
           grep -q '0x000000047FFFFFFF' build/dsdt-rootport3-pci0-crs-verify.dsl
           grep -q 'Device (PCI0)' build/dsdt-rootport3-pci0-crs-verify.dsl
