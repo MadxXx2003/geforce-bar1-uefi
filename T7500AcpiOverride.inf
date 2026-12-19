@@ -1,0 +1,28 @@
+## @file
+# T7500 private ACPI root-table handoff application
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+[Defines]
+  INF_VERSION                    = 0x0001001B
+  BASE_NAME                      = T7500AcpiOverride
+  FILE_GUID                      = 8B9F6C21-52E3-4C88-9E4B-9A1B3D5F7021
+  MODULE_TYPE                    = UEFI_APPLICATION
+  VERSION_STRING                 = 0.1
+  ENTRY_POINT                    = UefiMain
+
+[Sources]
+  src/T7500AcpiOverride.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+
+[LibraryClasses]
+  UefiApplicationEntryPoint
+  UefiBootServicesTableLib
+  UefiLib
+  BaseMemoryLib
+  MemoryAllocationLib
+
+[Guids]
+  gEfiAcpiTableGuid
+  gEfiAcpi20TableGuid
