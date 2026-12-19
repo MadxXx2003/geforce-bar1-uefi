@@ -7,6 +7,7 @@
 #include <Library/UefiLib.h>
 #include <Library/UefiBootServicesTableLib.h>
 #include <Library/BaseMemoryLib.h>
+#include "Bar1Log.h"
 #include "T7500DsdtAml.h"
 
 #define ACPI_SIG_RSDP SIGNATURE_64('R','S','D',' ','P','T','R',' ')
@@ -95,29 +96,32 @@ STATIC EFI_STATUS InstallPrivateRoot(VOID) {
 
   DsdtLength = (UINTN)gT7500DsdtAml_len;
   if (DsdtLength < sizeof(T7500_ACPI_HEADER)) {
-    Print(L"ERROR: embedded DSDT is too small.\n");
+    Bar1LogPrint(L"ERROR: embedded DSDT is too small.\n");
     return EFI_COMPROMISED_DATA;
   }
   NewDsdt = (T7500_ACPI_HEADER *)(UINTN)gT7500DsdtAml;
   if (NewDsdt->Signature != ACPI_SIG_DSDT ||
       NewDsdt->Length != DsdtLength ||
       !ChecksumValid(gT7500DsdtAml, DsdtLength)) {
-    Print(L"ERROR: embedded AML is not a valid checksummed DSDT.\n");
+    Bar1LogPrint(L"ERROR: embedded AML is not a valid checksummed DSDT.\n");
     return EFI_COMPROMISED_DATA;
   }
 
   OldRsdp = FindRsdp();
   if (OldRsdp == NULL) {
-    Print(L"ERROR: No valid ACPI 2.0+ RSDP in EFI configuration tables.\n");
+    Bar1LogPrint(L"ERROR: No valid ACPI 2.0+ RSDP in EFI configuration tables.\n");
     return EFI_NOT_FOUND;
   }
+  Bar1LogPrint(L"ORIGINAL: RSDP=%p rev=%u length=%u RSDT=%08x XSDT=%016lx\n",
+               OldRsdp, OldRsdp->Revision, OldRsdp->Length,
+               OldRsdp->RsdtAddress, OldRsdp->XsdtAddress);
   OldXsdt = (T7500_ACPI_HEADER *)(UINTN)OldRsdp->XsdtAddress;
   if (OldXsdt == NULL || OldXsdt->Signature != ACPI_SIG_XSDT ||
       OldXsdt->Length < sizeof(T7500_ACPI_HEADER) ||
       OldXsdt->Length > sizeof(T7500_ACPI_HEADER) + ACPI_MAX_TABLES * sizeof(UINT64) ||
       ((OldXsdt->Length - sizeof(T7500_ACPI_HEADER)) % sizeof(UINT64)) != 0 ||
       !ChecksumValid(OldXsdt, OldXsdt->Length)) {
-    Print(L"ERROR: Original XSDT malformed or checksum-invalid.\n");
+    Bar1LogPrint(L"ERROR: Original XSDT malformed or checksum-invalid.\n");
     return EFI_COMPROMISED_DATA;
   }
   OldRsdt = (T7500_ACPI_HEADER *)(UINTN)OldRsdp->RsdtAddress;
@@ -126,7 +130,7 @@ STATIC EFI_STATUS InstallPrivateRoot(VOID) {
       OldRsdt->Length > sizeof(T7500_ACPI_HEADER) + ACPI_MAX_TABLES * sizeof(UINT32) ||
       ((OldRsdt->Length - sizeof(T7500_ACPI_HEADER)) % sizeof(UINT32)) != 0 ||
       !ChecksumValid(OldRsdt, OldRsdt->Length)) {
-    Print(L"ERROR: Original RSDT malformed or checksum-invalid.\\n");
+    Bar1LogPrint(L"ERROR: Original RSDT malformed or checksum-invalid.\\n");
     return EFI_COMPROMISED_DATA;
   }
   RsdtCount = (OldRsdt->Length - sizeof(T7500_ACPI_HEADER)) / sizeof(UINT32);
@@ -142,7 +146,7 @@ STATIC EFI_STATUS InstallPrivateRoot(VOID) {
     }
   }
   if (RsdtFadtCount != 1 || RsdtFadtIndex == MAX_UINTN) {
-    Print(L"ERROR: expected exactly one FADT in RSDT; found %u.\\n",
+    Bar1LogPrint(L"ERROR: expected exactly one FADT in RSDT; found %u.\\n",
           (UINT32)RsdtFadtCount);
     return EFI_COMPROMISED_DATA;
   }
@@ -163,13 +167,13 @@ STATIC EFI_STATUS InstallPrivateRoot(VOID) {
     }
   }
   if (FadtCount != 1 || FadtIndex == MAX_UINTN) {
-    Print(L"ERROR: expected exactly one FADT in XSDT; found %u.\n", (UINT32)FadtCount);
+    Bar1LogPrint(L"ERROR: expected exactly one FADT in XSDT; found %u.\n", (UINT32)FadtCount);
     return EFI_COMPROMISED_DATA;
   }
   OldFadt = (T7500_ACPI_HEADER *)(UINTN)OldEntries[FadtIndex];
   FadtLength = OldFadt->Length;
   if (FadtLength < FADT_MIN_LENGTH || FadtLength > 4096) {
-    Print(L"ERROR: FADT length %u cannot safely update both DSDT pointers.\n",
+    Bar1LogPrint(L"ERROR: FADT length %u cannot safely update both DSDT pointers.\n",
           (UINT32)FadtLength);
     return EFI_UNSUPPORTED;
   }
@@ -177,7 +181,7 @@ STATIC EFI_STATUS InstallPrivateRoot(VOID) {
   CopyMem(&Dsdt64, (UINT8 *)OldFadt + FADT_X_DSDT_OFFSET, sizeof(Dsdt64));
   OldDsdtAddress = (Dsdt64 != 0) ? Dsdt64 : Dsdt32;
   if (OldDsdtAddress == 0) {
-    Print(L"ERROR: firmware FADT has no DSDT pointer.\n");
+    Bar1LogPrint(L"ERROR: firmware FADT has no DSDT pointer.\n");
     return EFI_COMPROMISED_DATA;
   }
 
@@ -195,7 +199,7 @@ STATIC EFI_STATUS InstallPrivateRoot(VOID) {
   Status = gBS->AllocatePages(AllocateMaxAddress, EfiACPIReclaimMemory,
                               Pages, &MaxAddress);
   if (EFI_ERROR(Status)) {
-    Print(L"ERROR: cannot allocate ACPI reclaim pages below 4 GiB: %r\n", Status);
+    Bar1LogPrint(L"ERROR: cannot allocate ACPI reclaim pages below 4 GiB: %r\n", Status);
     return Status;
   }
   Allocation = MaxAddress;
@@ -249,36 +253,87 @@ STATIC EFI_STATUS InstallPrivateRoot(VOID) {
       !ChecksumValid(NewRsdt, RsdtLength) ||
       !ChecksumValid(NewRsdp, sizeof(T7500_RSDP))) {
     gBS->FreePages(Allocation, Pages);
-    Print(L"ERROR: private ACPI table checksum self-test failed.\n");
+    Bar1LogPrint(L"ERROR: private ACPI table checksum self-test failed.\n");
     return EFI_COMPROMISED_DATA;
   }
 
-  Print(L"Original DSDT=%016lx; embedded DSDT=%p len=%u checksum=valid\n",
+  Bar1LogPrint(L"Original DSDT=%016lx; embedded DSDT=%p len=%u checksum=valid\n",
         OldDsdtAddress, NewDsdt, (UINT32)DsdtLength);
-  Print(L"Cloned FADT=%p len=%u; both DSDT pointers updated.\n",
+  Bar1LogPrint(L"Cloned FADT=%p len=%u; both DSDT pointers updated.\n",
         NewFadt, (UINT32)FadtLength);
-  Print(L"Private XSDT=%p entries=%u; RSDT=%p entries=%u.\n",
+  Bar1LogPrint(L"Private XSDT=%p entries=%u; RSDT=%p entries=%u.\n",
         NewXsdt, (UINT32)EntryCount, NewRsdt, (UINT32)RsdtCount);
-  Print(L"Original firmware ACPI tables remain untouched in memory.\n");
+  Bar1LogPrint(L"Original firmware ACPI tables remain untouched in memory.\n");
 
   Status = gBS->InstallConfigurationTable(&gEfiAcpi20TableGuid, NewRsdp);
   if (EFI_ERROR(Status)) {
     gBS->FreePages(Allocation, Pages);
-    Print(L"ERROR: installing private ACPI 2.0 root failed: %r\n", Status);
+    Bar1LogPrint(L"ERROR: installing private ACPI 2.0 root failed: %r\n", Status);
     return Status;
   }
   Status = gBS->InstallConfigurationTable(&gEfiAcpiTableGuid, NewRsdp);
   if (EFI_ERROR(Status)) {
-    Print(L"WARNING: ACPI 2.0 root is installed but ACPI 1.0 alias update failed: %r\n", Status);
+    Bar1LogPrint(L"WARNING: ACPI 2.0 root is installed but ACPI 1.0 alias update failed: %r\n", Status);
     return Status;
   }
-  Print(L"PASS: embedded Root Port 3 DSDT is now advertised through private RSDP/XSDT.\n");
+
+  {
+    T7500_RSDP *Advertised = FindRsdp();
+    T7500_ACPI_HEADER *AdvertisedXsdt;
+    UINT64 *AdvertisedEntries;
+    UINTN J, AdvertisedFadtCount = 0;
+    BOOLEAN FoundNewFadt = FALSE;
+    if (Advertised == NULL ||
+        Advertised->XsdtAddress != (UINT64)(UINTN)NewXsdt ||
+        Advertised->RsdtAddress != (UINT32)(UINTN)NewRsdt) {
+      Bar1LogPrint(L"FAIL: EFI configuration table does not advertise the new RSDP/XSDT/RSDT.\n");
+      return EFI_COMPROMISED_DATA;
+    }
+    AdvertisedXsdt = (T7500_ACPI_HEADER *)(UINTN)Advertised->XsdtAddress;
+    AdvertisedEntries = (UINT64 *)((UINT8 *)AdvertisedXsdt + sizeof(T7500_ACPI_HEADER));
+    for (J = 0; J < (AdvertisedXsdt->Length - sizeof(T7500_ACPI_HEADER)) / sizeof(UINT64); ++J) {
+      T7500_ACPI_HEADER *Table = (T7500_ACPI_HEADER *)(UINTN)AdvertisedEntries[J];
+      if (Table != NULL && Table->Signature == ACPI_SIG_FADT) {
+        ++AdvertisedFadtCount;
+        if (Table == NewFadt) FoundNewFadt = TRUE;
+      }
+    }
+    if (AdvertisedFadtCount != 1 || !FoundNewFadt ||
+        !ChecksumValid(Advertised, sizeof(T7500_RSDP)) ||
+        !ChecksumValid(AdvertisedXsdt, AdvertisedXsdt->Length) ||
+        !ChecksumValid(NewFadt, FadtLength) ||
+        !ChecksumValid(NewDsdt, DsdtLength)) {
+      Bar1LogPrint(L"FAIL: live ACPI root/FADT/DSDT verification failed.\n");
+      return EFI_COMPROMISED_DATA;
+    }
+    CopyMem(&Dsdt32, (UINT8 *)NewFadt + FADT_DSDT_OFFSET, sizeof(Dsdt32));
+    CopyMem(&Dsdt64, (UINT8 *)NewFadt + FADT_X_DSDT_OFFSET, sizeof(Dsdt64));
+    if (Dsdt32 != (UINT32)(UINTN)NewDsdt || Dsdt64 != (UINT64)(UINTN)NewDsdt) {
+      Bar1LogPrint(L"FAIL: installed FADT DSDT pointers do not resolve to embedded DSDT.\n");
+      return EFI_COMPROMISED_DATA;
+    }
+    Bar1LogPrint(L"VERIFY: EFI ACPI20 RSDP=%p XSDT=%p RSDT=%p\n", Advertised, AdvertisedXsdt, NewRsdt);
+    Bar1LogPrint(L"VERIFY: XSDT contains cloned FADT=%p; FADT.DSDT=%p X_DSDT=%p\n",
+                 NewFadt, (VOID *)(UINTN)Dsdt32, (VOID *)(UINTN)Dsdt64);
+    Bar1LogPrint(L"VERIFY: advertised DSDT signature=DSDT length=%u checksum=valid\n",
+                 (UINT32)DsdtLength);
+  }
+  Bar1LogPrint(L"PASS: EFI configuration tables now advertise the private Root Port 3 DSDT.\n");
   return EFI_SUCCESS;
 }
 
 EFI_STATUS EFIAPI UefiMain(IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable) {
-  (VOID)ImageHandle;
+  EFI_STATUS Status;
   (VOID)SystemTable;
-  Print(L"\n=== T7500 ROOT PORT 3 ACPI DSDT HANDOFF ===\n");
-  return InstallPrivateRoot();
+  Status = Bar1LogInitialize(ImageHandle);
+  if (EFI_ERROR(Status)) {
+    Print(L"WARNING: ACPI log initialization failed: %r\n", Status);
+  } else {
+    Bar1LogEvent(L"========== ACPI HANDOFF STAGE ==========");
+  }
+  Bar1LogPrint(L"\n=== T7500 ROOT PORT 3 ACPI DSDT HANDOFF ===\n");
+  Status = InstallPrivateRoot();
+  Bar1LogStatus(L"ACPI private-root installation result", Status);
+  Bar1LogClose();
+  return Status;
 }
