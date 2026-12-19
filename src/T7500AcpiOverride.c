@@ -341,7 +341,7 @@ STATIC EFI_STATUS InstallPrivateRoot(VOID) {
     }
     if (Acpi20Count != 1 || Acpi10Count != 1 ||
         Advertised20 != NewRsdp || Advertised10 != NewRsdp) {
-      Bar1LogPrint(L"FAIL: ACPI root exclusivity failed; ACPI20 count=%u ACPI10 count=%u.\\n",
+      Bar1LogPrint(L"FAIL: ACPI root exclusivity failed; ACPI20 count=%u ACPI10 count=%u.\n",
                    (UINT32)Acpi20Count, (UINT32)Acpi10Count);
       return EFI_COMPROMISED_DATA;
     }
@@ -352,7 +352,7 @@ STATIC EFI_STATUS InstallPrivateRoot(VOID) {
         !ChecksumValid(Advertised20, 20) ||
         Advertised20->Length != sizeof(T7500_RSDP) ||
         !ChecksumValid(Advertised20, sizeof(T7500_RSDP))) {
-      Bar1LogPrint(L"FAIL: private RSDP signature, addresses, or checksums invalid.\\n");
+      Bar1LogPrint(L"FAIL: private RSDP signature, addresses, or checksums invalid.\n");
       return EFI_COMPROMISED_DATA;
     }
     AdvertisedXsdt = (T7500_ACPI_HEADER *)(UINTN)Advertised20->XsdtAddress;
@@ -367,7 +367,7 @@ STATIC EFI_STATUS InstallPrivateRoot(VOID) {
         AdvertisedRsdt->Length > sizeof(T7500_ACPI_HEADER) + ACPI_MAX_TABLES * sizeof(UINT32) ||
         ((AdvertisedRsdt->Length - sizeof(T7500_ACPI_HEADER)) % sizeof(UINT32)) != 0 ||
         !ChecksumValid(AdvertisedRsdt, AdvertisedRsdt->Length)) {
-      Bar1LogPrint(L"FAIL: private XSDT/RSDT invalid or checksum failure.\\n");
+      Bar1LogPrint(L"FAIL: private XSDT/RSDT invalid or checksum failure.\n");
       return EFI_COMPROMISED_DATA;
     }
 
@@ -376,7 +376,7 @@ STATIC EFI_STATUS InstallPrivateRoot(VOID) {
       T7500_ACPI_HEADER *Table = (T7500_ACPI_HEADER *)(UINTN)AdvertisedEntries[J];
       if (Table == NULL || Table->Length < sizeof(T7500_ACPI_HEADER) ||
           IsFirmwareAmlTable(Table)) {
-        Bar1LogPrint(L"FAIL: XSDT exposes invalid or forbidden firmware AML table at index %u.\\n", (UINT32)J);
+        Bar1LogPrint(L"FAIL: XSDT exposes invalid or forbidden firmware AML table at index %u.\n", (UINT32)J);
         return EFI_COMPROMISED_DATA;
       }
       if (Table->Signature == ACPI_SIG_FADT) {
@@ -389,7 +389,7 @@ STATIC EFI_STATUS InstallPrivateRoot(VOID) {
       T7500_ACPI_HEADER *Table = (T7500_ACPI_HEADER *)(UINTN)AdvertisedRsdtEntries[J];
       if (Table == NULL || Table->Length < sizeof(T7500_ACPI_HEADER) ||
           IsFirmwareAmlTable(Table)) {
-        Bar1LogPrint(L"FAIL: RSDT exposes invalid or forbidden firmware AML table at index %u.\\n", (UINT32)J);
+        Bar1LogPrint(L"FAIL: RSDT exposes invalid or forbidden firmware AML table at index %u.\n", (UINT32)J);
         return EFI_COMPROMISED_DATA;
       }
       if (Table->Signature == ACPI_SIG_FADT) {
@@ -401,7 +401,7 @@ STATIC EFI_STATUS InstallPrivateRoot(VOID) {
         !XsdtHasPrivateFadt || !RsdtHasPrivateFadt ||
         !ChecksumValid(NewFadt, FadtLength) ||
         !ChecksumValid(NewDsdt, DsdtLength)) {
-      Bar1LogPrint(L"FAIL: roots do not exclusively reference the cloned FADT/embedded DSDT.\\n");
+      Bar1LogPrint(L"FAIL: roots do not exclusively reference the cloned FADT/embedded DSDT.\n");
       return EFI_COMPROMISED_DATA;
     }
     CopyMem(&Dsdt32, (UINT8 *)NewFadt + FADT_DSDT_OFFSET, sizeof(Dsdt32));
@@ -410,12 +410,12 @@ STATIC EFI_STATUS InstallPrivateRoot(VOID) {
         Dsdt64 != (UINT64)(UINTN)NewDsdt ||
         NewDsdt->Signature != ACPI_SIG_DSDT ||
         NewDsdt->Length != DsdtLength) {
-      Bar1LogPrint(L"FAIL: cloned FADT does not point exclusively to embedded DSDT.\\n");
+      Bar1LogPrint(L"FAIL: cloned FADT does not point exclusively to embedded DSDT.\n");
       return EFI_COMPROMISED_DATA;
     }
-    Bar1LogPrint(L"VERIFY: ACPI20 and ACPI10 GUIDs both point to private RSDP=%p.\\n", NewRsdp);
-    Bar1LogPrint(L"VERIFY: private XSDT/RSDT each contain one cloned FADT and no firmware DSDT/SSDT/PSDT.\\n");
-    Bar1LogPrint(L"VERIFY: cloned FADT DSDT and X_DSDT both point to embedded DSDT=%p.\\n", NewDsdt);
+    Bar1LogPrint(L"VERIFY: ACPI20 and ACPI10 GUIDs both point to private RSDP=%p.\n", NewRsdp);
+    Bar1LogPrint(L"VERIFY: private XSDT/RSDT each contain one cloned FADT and no firmware DSDT/SSDT/PSDT.\n");
+    Bar1LogPrint(L"VERIFY: cloned FADT DSDT and X_DSDT both point to embedded DSDT=%p.\n", NewDsdt);
   }
   Bar1LogPrint(L"PASS: EFI configuration tables now advertise the private Root Port 3 DSDT.\n");
   return EFI_SUCCESS;
