@@ -9,6 +9,7 @@
 #include <Uefi.h>
 #include <Protocol/PciIo.h>
 #include <Library/UefiBootServicesTableLib.h>
+#include <Library/BaseMemoryLib.h>
 #include <Library/MemoryAllocationLib.h>
 #include <Library/UefiLib.h>
 #include "Bar1Log.h"
