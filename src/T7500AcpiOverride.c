@@ -130,7 +130,7 @@ STATIC EFI_STATUS InstallPrivateRoot(VOID) {
       OldRsdt->Length > sizeof(T7500_ACPI_HEADER) + ACPI_MAX_TABLES * sizeof(UINT32) ||
       ((OldRsdt->Length - sizeof(T7500_ACPI_HEADER)) % sizeof(UINT32)) != 0 ||
       !ChecksumValid(OldRsdt, OldRsdt->Length)) {
-    Bar1LogPrint(L"ERROR: Original RSDT malformed or checksum-invalid.\\n");
+    Bar1LogPrint(L"ERROR: Original RSDT malformed or checksum-invalid.\n");
     return EFI_COMPROMISED_DATA;
   }
   RsdtCount = (OldRsdt->Length - sizeof(T7500_ACPI_HEADER)) / sizeof(UINT32);
@@ -146,7 +146,7 @@ STATIC EFI_STATUS InstallPrivateRoot(VOID) {
     }
   }
   if (RsdtFadtCount != 1 || RsdtFadtIndex == MAX_UINTN) {
-    Bar1LogPrint(L"ERROR: expected exactly one FADT in RSDT; found %u.\\n",
+    Bar1LogPrint(L"ERROR: expected exactly one FADT in RSDT; found %u.\n",
           (UINT32)RsdtFadtCount);
     return EFI_COMPROMISED_DATA;
   }
