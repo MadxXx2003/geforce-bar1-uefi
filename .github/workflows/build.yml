@@ -6,7 +6,7 @@ on:
     paths: [ 'src/**', 'acpi/**', '*.inf', 'README.md', '.github/workflows/build.yml' ]
   push:
     branches: [ main, amd-rx570-t7500, amd-rx570-linux-map-emulation, t7500-acpi-handoff-chain ]
-    paths: [ 'src/**', '*.inf', 'README.md', '.github/workflows/build.yml' ]
+    paths: [ 'src/**', 'acpi/**', '*.inf', 'README.md', '.github/workflows/build.yml' ]
 concurrency:
   group: t7500-efi-\${{ github.ref }}
   cancel-in-progress: true
