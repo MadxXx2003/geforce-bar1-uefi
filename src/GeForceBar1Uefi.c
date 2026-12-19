@@ -284,17 +284,11 @@ EFI_STATUS EFIAPI UefiMain(IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *Syste
   (VOID)SystemTable;
   Status = Bar1LogInitialize(ImageHandle);
   if (EFI_ERROR(Status)) Print(L"WARNING: log initialization failed: %r\n", Status);
-  else Bar1LogEvent(L"T7500 PCI map stage started");
-  Print(L"T7500 RX 570 PCI map + ACPI handoff launcher\n");
-  Print(L"Windows is NOT chainloaded by this application.\n");
-  Status = RunAmdLinuxMapTransaction(ImageHandle);
-  if (EFI_ERROR(Status)) {
-    Bar1LogPrint(L"PCI transaction failed: %r\n", Status);
-    Bar1LogStatus(L"AMD RX 570 transaction failed", Status);
-    Bar1LogClose();
-    return Status;
-  }
-  Bar1LogEvent(L"AMD PCI remap transaction passed");
+  else Bar1LogEvent(L"T7500 ACPI-only handoff launcher started; RX 570 PCI transaction disabled");
+  Print(L"T7500 ACPI handoff launcher (RX 570 PCI transaction DISABLED)\n");
+  Print(L"The GPU PCI BAR/ReBAR transaction is intentionally skipped to preserve GOP video.\n");
+  Print(L"ACPI installation, legacy discovery protection, and Windows handoff remain enabled.\n");
+  Bar1LogEvent(L"PCI transaction intentionally skipped; preserving current GOP configuration");
   Bar1LogEvent(L"Closing parent log before ACPI child starts");
   Bar1LogClose();
   AcpiStatus = LaunchAcpiOverride(ImageHandle);
