@@ -21,13 +21,20 @@ jobs:
       - name: Install EDK II dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential gcc g++ binutils make uuid-dev nasm acpica-tools xxd python3 python3-pip python3-venv git
+          sudo apt-get install -y build-essential gcc g++ binutils make uuid-dev nasm flex bison xxd python3 python3-pip python3-venv git
       - name: Verify build tools
         run: |
           command -v gcc
           command -v nasm
-          command -v iasl
+          command -v flex
+          command -v bison
           gcc --version
+      - name: Build current ACPICA compiler
+        run: |
+          git clone --depth 1 https://github.com/acpica/acpica.git acpica-src
+          make -C acpica-src/generate/unix
+          test -x acpica-src/generate/unix/iasl
+          acpica-src/generate/unix/iasl -v
       - name: Restore EDK2 bootstrap cache
         id: edk2-cache
         uses: actions/cache/restore@v4
@@ -55,13 +62,14 @@ jobs:
           cp GeForceBar1Uefi.inf T7500AcpiOverride.inf edk2/GeForceBar1Uefi/
           cp src/GeForceBar1Uefi.c src/Bar1Log.c src/Bar1Log.h src/AmdLinuxMap.c src/T7500AcpiOverride.c edk2/GeForceBar1Uefi/src/
           mkdir -p build
-          iasl -p build/dsdt-rootport3-pci0-crs-candidate acpi/dsdt-rootport3-pci0-crs-candidate.dsl
+          ./acpica-src/generate/unix/iasl -p build/dsdt-rootport3-pci0-crs-candidate acpi/dsdt-rootport3-pci0-crs-candidate.dsl
           test -s build/dsdt-rootport3-pci0-crs-candidate.aml
-          iasl -d -p build/dsdt-rootport3-pci0-crs-verify build/dsdt-rootport3-pci0-crs-candidate.aml
+          ./acpica-src/generate/unix/iasl -d -p build/dsdt-rootport3-pci0-crs-verify build/dsdt-rootport3-pci0-crs-candidate.aml
           grep -q '0x0000000300000000' build/dsdt-rootport3-pci0-crs-verify.dsl
           grep -q '0x000000047FFFFFFF' build/dsdt-rootport3-pci0-crs-verify.dsl
           grep -q 'Device (PCI0)' build/dsdt-rootport3-pci0-crs-verify.dsl
           grep -q 'Method (_CRS' build/dsdt-rootport3-pci0-crs-verify.dsl
+          grep -q 'Buffer (0x01A2)' build/dsdt-rootport3-pci0-crs-verify.dsl
           xxd -i -n gT7500DsdtAml build/dsdt-rootport3-pci0-crs-candidate.aml > edk2/GeForceBar1Uefi/src/T7500DsdtAml.h
           grep -q 'gT7500DsdtAml_len' edk2/GeForceBar1Uefi/src/T7500DsdtAml.h
           echo "Embedded DSDT AML bytes: $(stat -c%s build/dsdt-rootport3-pci0-crs-candidate.aml)"
