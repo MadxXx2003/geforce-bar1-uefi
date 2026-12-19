@@ -60,7 +60,7 @@ jobs:
         run: |
           mkdir -p edk2/GeForceBar1Uefi/src
           cp GeForceBar1Uefi.inf T7500AcpiOverride.inf edk2/GeForceBar1Uefi/
-          cp src/GeForceBar1Uefi.c src/Bar1Log.c src/Bar1Log.h src/AmdLinuxMap.c src/LegacyPageProtect.c src/LegacyPageProtect.h src/T7500AcpiOverride.c edk2/GeForceBar1Uefi/src/
+          cp src/GeForceBar1Uefi.c src/Bar1Log.c src/Bar1Log.h src/AmdLinuxMap.c src/LegacyPageProtect.c src/LegacyPageProtect.h src/LegacyAcpiShadow.c src/LegacyAcpiShadow.h src/T7500AcpiOverride.c edk2/GeForceBar1Uefi/src/
           mkdir -p build
           ./acpica-src/generate/unix/bin/iasl -p build/dsdt-rootport3-pci0-crs-candidate acpi/dsdt-rootport3-pci0-crs-candidate.dsl
           test -s build/dsdt-rootport3-pci0-crs-candidate.aml
