@@ -1,0 +1,451 @@
+madxxx2003@madxxx2003-Precision-WorkStation-T7500:~$ journalctl -k -b | grep -Ei 'pci|usb|xhci|ehci|uhci|resource|BAR|conflict'
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: Command line: BOOT_IMAGE=/boot/vmlinuz-6.8.0-56-generic root=/dev/sdb3 rw pci=nocrs,realloc=on,resource_alignment=32@0000:00:07.0
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: [mem 0xdc000000-0xf7ffffff] available for PCI devices
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: Booting paravirtualized kernel on bare hardware
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: Kernel command line: BOOT_IMAGE=/boot/vmlinuz-6.8.0-56-generic root=/dev/sdb3 rw pci=nocrs,realloc=on,resource_alignment=32@0000:00:07.0
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: Spectre V1 : Mitigation: usercopy/swapgs barriers and __user pointer sanitization
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: Spectre V2 : mitigation: Enabling conditional Indirect Branch Prediction Barrier
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: ACPI FADT declares the system doesn't support PCIe ASPM, so disable it
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: acpiphp: ACPI Hot Plug PCI Controller Driver version: 0.5
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: PCI: ECAM [mem 0xf8000000-0xfbffffff] (base 0xf8000000) for domain 0000 [bus 00-3f]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: PCI: Using configuration type 1 for base access
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: PCI: Ignoring host bridge windows from ACPI; if necessary, use "pci=use_crs" and report a bug
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: PCI: Using E820 reservations for host bridge windows
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: ACPI: PCI Root Bridge [PCI0] (domain 0000 [bus 00-7f])
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: PCI: root bus 00: using default resources
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: PCI host bridge to bus 0000:00
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci_bus 0000:00: root bus resource [io  0x0000-0xffff]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci_bus 0000:00: root bus resource [mem 0x00000000-0xffffffffff]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci_bus 0000:00: root bus resource [bus 00-7f]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:00.0: [8086:3406] type 00 class 0x060000 PCIe Root Port
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:00.0: enabling Extended Tags
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:00.0: PME# supported from D0 D3hot D3cold
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:01.0: [8086:3408] type 01 class 0x060400 PCIe Root Port
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:01.0: PCI bridge to [bus 01-02]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:01.0:   bridge window [io  0xc000-0xcfff]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:01.0:   bridge window [mem 0xf7b00000-0xf7bfffff]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:01.0: enabling Extended Tags
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:01.0: PME# supported from D0 D3hot D3cold
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:03.0: [8086:340a] type 01 class 0x060400 PCIe Root Port
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:03.0: PCI bridge to [bus 03]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:03.0:   bridge window [mem 0xf7e00000-0xf7efffff]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:03.0: enabling Extended Tags
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:03.0: PME# supported from D0 D3hot D3cold
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:07.0: [8086:340e] type 01 class 0x060400 PCIe Root Port
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:07.0: PCI bridge to [bus 04]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:07.0:   bridge window [io  0xd000-0xdfff]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:07.0:   bridge window [mem 0xf7c00000-0xf7dfffff]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:07.0:   bridge window [mem 0xe0000000-0xf01fffff 64bit pref]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:07.0: enabling Extended Tags
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:07.0: PME# supported from D0 D3hot D3cold
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:14.0: [8086:342e] type 00 class 0x080000 PCIe Root Complex Integrated Endpoint
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:14.1: [8086:3422] type 00 class 0x080000 PCIe Root Complex Integrated Endpoint
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:14.2: [8086:3423] type 00 class 0x080000 PCIe Root Complex Integrated Endpoint
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:1a.0: [8086:3a37] type 00 class 0x0c0300 conventional PCI endpoint
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:1a.0: BAR 4 [io  0x1f20-0x1f3f]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:1a.1: [8086:3a38] type 00 class 0x0c0300 conventional PCI endpoint
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:1a.1: BAR 4 [io  0x1f00-0x1f1f]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:1a.2: [8086:3a39] type 00 class 0x0c0300 conventional PCI endpoint
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:1a.2: BAR 4 [io  0x1c00-0x1c1f]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:1a.7: [8086:3a3c] type 00 class 0x0c0320 conventional PCI endpoint
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:1a.7: BAR 0 [mem 0xf7ffa000-0xf7ffa3ff]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:1a.7: PME# supported from D0 D3hot D3cold
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:1b.0: [8086:3a3e] type 00 class 0x040300 PCIe Root Complex Integrated Endpoint
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:1b.0: BAR 0 [mem 0xf7ffc000-0xf7ffffff 64bit]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:1b.0: PME# supported from D0 D3hot D3cold
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:1c.0: [8086:3a40] type 01 class 0x060400 PCIe Root Port
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:1c.0: PCI bridge to [bus 05]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:1c.0: PME# supported from D0 D3hot D3cold
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:1c.5: [8086:3a4a] type 01 class 0x060400 PCIe Root Port
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:1c.5: PCI bridge to [bus 06]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:1c.5:   bridge window [mem 0xf7a00000-0xf7afffff]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:1c.5: PME# supported from D0 D3hot D3cold
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:1d.0: [8086:3a34] type 00 class 0x0c0300 conventional PCI endpoint
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:1d.0: BAR 4 [io  0x1f80-0x1f9f]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:1d.1: [8086:3a35] type 00 class 0x0c0300 conventional PCI endpoint
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:1d.1: BAR 4 [io  0x1f60-0x1f7f]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:1d.2: [8086:3a36] type 00 class 0x0c0300 conventional PCI endpoint
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:1d.2: BAR 4 [io  0x1f40-0x1f5f]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:1d.7: [8086:3a3a] type 00 class 0x0c0320 conventional PCI endpoint
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:1d.7: BAR 0 [mem 0xff980000-0xff9803ff]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:1d.7: PME# supported from D0 D3hot D3cold
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:1e.0: [8086:244e] type 01 class 0x060401 conventional PCI bridge
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:1e.0: PCI bridge to [bus 07] (subtractive decode)
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:1e.0:   bridge window [mem 0xf7900000-0xf79fffff]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:1f.0: [8086:3a16] type 00 class 0x060100 conventional PCI endpoint
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:1f.0: quirk: [io  0x0800-0x087f] claimed by ICH6 ACPI/GPIO/TCO
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:1f.0: quirk: [io  0x0880-0x08bf] claimed by ICH6 GPIO
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:1f.0: ICH7 LPC Generic IO decode 1 PIO at 0c00 (mask 007f)
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:1f.0: ICH7 LPC Generic IO decode 2 PIO at 00e0 (mask 0007)
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:1f.0: ICH7 LPC Generic IO decode 3 PIO at 0900 (mask 003f)
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:1f.2: [8086:3a22] type 00 class 0x010601 conventional PCI endpoint
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:1f.2: BAR 0 [io  0x1e00-0x1e07]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:1f.2: BAR 1 [io  0x1e10-0x1e13]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:1f.2: BAR 2 [io  0x1e20-0x1e27]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:1f.2: BAR 3 [io  0x1e30-0x1e33]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:1f.2: BAR 4 [io  0x1ec0-0x1edf]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:1f.2: BAR 5 [mem 0xff970000-0xff9707ff]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:1f.2: PME# supported from D3hot
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:1f.3: [8086:3a30] type 00 class 0x0c0500 conventional PCI endpoint
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:1f.3: BAR 0 [mem 0xf7ffb000-0xf7ffb0ff 64bit]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:1f.3: BAR 4 [io  0xece0-0xecff]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:01:00.0: Enable PCIe Retrain Link quirk
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:01:00.0: [12d8:e130] type 01 class 0x060400 PCIe to PCI/PCI-X bridge
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:01:00.0: PCI bridge to [bus 02]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:01:00.0:   bridge window [io  0xc000-0xcfff]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:01:00.0:   bridge window [mem 0xf7b00000-0xf7bfffff]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:01:00.0: enabling Extended Tags
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:01:00.0: PME# supported from D0 D3hot D3cold
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:01.0: PCI bridge to [bus 01-02]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci_bus 0000:02: extended config space not accessible
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:02:00.0: [14f1:2f00] type 00 class 0x078000 conventional PCI endpoint
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:02:00.0: BAR 0 [mem 0xf7bf0000-0xf7bfffff]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:02:00.0: BAR 1 [io  0xccf8-0xccff]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:02:00.0: PME# supported from D3hot D3cold
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:01:00.0: PCI bridge to [bus 02]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:03.0: PCI bridge to [bus 03]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:04:00.0: [1002:67df] type 00 class 0x030000 PCIe Legacy Endpoint
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:04:00.0: BAR 0 [mem 0xe0000000-0xefffffff 64bit pref]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:04:00.0: BAR 2 [mem 0xf0000000-0xf01fffff 64bit pref]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:04:00.0: BAR 4 [io  0xdc00-0xdcff]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:04:00.0: BAR 5 [mem 0xf7cc0000-0xf7cfffff]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:04:00.0: ROM [mem 0xf7d00000-0xf7d1ffff pref]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:04:00.0: enabling Extended Tags
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:04:00.0: Video device with shadowed ROM at [mem 0x000c0000-0x000dffff]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:04:00.0: supports D1 D2
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:04:00.0: PME# supported from D1 D2 D3hot D3cold
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:04:00.0: 64.000 Gb/s available PCIe bandwidth, limited by 5.0 GT/s PCIe x16 link at 0000:00:07.0 (capable of 126.016 Gb/s with 8.0 GT/s PCIe x16 link)
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:04:00.1: [1002:aaf0] type 00 class 0x040300 PCIe Legacy Endpoint
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:04:00.1: BAR 0 [mem 0xf7cbc000-0xf7cbffff 64bit]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:04:00.1: enabling Extended Tags
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:04:00.1: supports D1 D2
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:07.0: PCI bridge to [bus 04]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:1c.0: PCI bridge to [bus 05]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:06:00.0: [14e4:1681] type 00 class 0x020000 PCIe Endpoint
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:06:00.0: BAR 0 [mem 0xf7ae0000-0xf7aeffff 64bit]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:06:00.0: BAR 2 [mem 0xf7af0000-0xf7afffff 64bit]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:06:00.0: enabling Extended Tags
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:06:00.0: PME# supported from D3hot D3cold
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:1c.5: PCI bridge to [bus 06]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci_bus 0000:07: extended config space not accessible
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:07:0a.0: [104c:8023] type 00 class 0x0c0010 conventional PCI endpoint
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:07:0a.0: BAR 0 [mem 0xf79fb000-0xf79fb7ff]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:07:0a.0: BAR 1 [mem 0xf79fc000-0xf79fffff]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:07:0a.0: supports D1 D2
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:07:0a.0: PME# supported from D0 D1 D2 D3hot D3cold
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:1e.0: PCI bridge to [bus 07] (subtractive decode)
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:1e.0:   bridge window [io  0x0000-0xffff] (subtractive decode)
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:1e.0:   bridge window [mem 0x00000000-0xffffffffff] (subtractive decode)
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: ACPI: PCI Root Bridge [PCI7] (domain 0000 [bus 20-3d])
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: PCI: root bus 20: using default resources
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: PCI host bridge to bus 0000:20
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci_bus 0000:20: root bus resource [io  0x0000-0xffff]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci_bus 0000:20: root bus resource [mem 0x00000000-0xffffffffff]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci_bus 0000:20: busn_res: can not insert [bus 20-3d] under domain [bus 00-ff] (conflicts with (null) [bus 00-7f])
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci_bus 0000:20: root bus resource [bus 20-3d]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:20:03.0: [8086:340a] type 01 class 0x060400 PCIe Root Port
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:20:03.0: PCI bridge to [bus 22]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:20:03.0:   bridge window [mem 0xdfe00000-0xdfefffff]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:20:03.0: enabling Extended Tags
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:20:03.0: PME# supported from D0 D3hot D3cold
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:20:07.0: [8086:340e] type 01 class 0x060400 PCIe Root Port
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:20:07.0: PCI bridge to [bus 23]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:20:07.0:   bridge window [mem 0xdfd00000-0xdfdfffff]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:20:07.0: enabling Extended Tags
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:20:07.0: PME# supported from D0 D3hot D3cold
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:20:09.0: [8086:3410] type 01 class 0x060400 PCIe Root Port
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:20:09.0: PCI bridge to [bus 24]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:20:09.0:   bridge window [mem 0xdfc00000-0xdfcfffff]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:20:09.0: enabling Extended Tags
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:20:09.0: PME# supported from D0 D3hot D3cold
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:20:14.0: [8086:342e] type 00 class 0x080000 PCIe Root Complex Integrated Endpoint
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:20:14.1: [8086:3422] type 00 class 0x080000 PCIe Root Complex Integrated Endpoint
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:20:14.2: [8086:3423] type 00 class 0x080000 PCIe Root Complex Integrated Endpoint
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:20:03.0: PCI bridge to [bus 22]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:20:07.0: PCI bridge to [bus 23]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:20:09.0: PCI bridge to [bus 24]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: ACPI: PCI: Interrupt link LNKA configured for IRQ 11
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: ACPI: PCI: Interrupt link LNKB configured for IRQ 10
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: ACPI: PCI: Interrupt link LNKC configured for IRQ 3
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: ACPI: PCI: Interrupt link LNKD configured for IRQ 0
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: ACPI: PCI: Interrupt link LNKD disabled
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: ACPI: PCI: Interrupt link LNKE configured for IRQ 3
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: ACPI: PCI: Interrupt link LNKF configured for IRQ 0
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: ACPI: PCI: Interrupt link LNKF disabled
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: ACPI: PCI: Interrupt link LNKG configured for IRQ 9
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: ACPI: PCI: Interrupt link LNKH configured for IRQ 5
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: ACPI: bus type USB registered
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: usbcore: registered new interface driver usbfs
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: usbcore: registered new interface driver hub
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: usbcore: registered new device driver usb
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: PCI: Using ACPI for IRQ routing
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: PCI: Discovered peer bus 3f
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: PCI: root bus 3f: using default resources
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: PCI: Probing PCI hardware (bus 3f)
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: PCI host bridge to bus 0000:3f
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci_bus 0000:3f: root bus resource [io  0x0000-0xffff]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci_bus 0000:3f: root bus resource [mem 0x00000000-0xffffffffff]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci_bus 0000:3f: No busn resource found for root bus, will use [bus 3f-ff]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci_bus 0000:3f: busn_res: can not insert [bus 3f-ff] under domain [bus 00-ff] (conflicts with (null) [bus 00-7f])
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:3f:00.0: [8086:2c70] type 00 class 0x060000 conventional PCI endpoint
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:3f:00.1: [8086:2d81] type 00 class 0x060000 conventional PCI endpoint
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:3f:02.0: [8086:2d90] type 00 class 0x060000 conventional PCI endpoint
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:3f:02.1: [8086:2d91] type 00 class 0x060000 conventional PCI endpoint
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:3f:02.2: [8086:2d92] type 00 class 0x060000 conventional PCI endpoint
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:3f:02.3: [8086:2d93] type 00 class 0x060000 conventional PCI endpoint
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:3f:02.4: [8086:2d94] type 00 class 0x060000 conventional PCI endpoint
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:3f:02.5: [8086:2d95] type 00 class 0x060000 conventional PCI endpoint
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:3f:03.0: [8086:2d98] type 00 class 0x060000 conventional PCI endpoint
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:3f:03.1: [8086:2d99] type 00 class 0x060000 conventional PCI endpoint
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:3f:03.2: [8086:2d9a] type 00 class 0x060000 conventional PCI endpoint
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:3f:03.4: [8086:2d9c] type 00 class 0x060000 conventional PCI endpoint
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:3f:04.0: [8086:2da0] type 00 class 0x060000 conventional PCI endpoint
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:3f:04.1: [8086:2da1] type 00 class 0x060000 conventional PCI endpoint
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:3f:04.2: [8086:2da2] type 00 class 0x060000 conventional PCI endpoint
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:3f:04.3: [8086:2da3] type 00 class 0x060000 conventional PCI endpoint
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:3f:05.0: [8086:2da8] type 00 class 0x060000 conventional PCI endpoint
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:3f:05.1: [8086:2da9] type 00 class 0x060000 conventional PCI endpoint
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:3f:05.2: [8086:2daa] type 00 class 0x060000 conventional PCI endpoint
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:3f:05.3: [8086:2dab] type 00 class 0x060000 conventional PCI endpoint
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:3f:06.0: [8086:2db0] type 00 class 0x060000 conventional PCI endpoint
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:3f:06.1: [8086:2db1] type 00 class 0x060000 conventional PCI endpoint
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:3f:06.2: [8086:2db2] type 00 class 0x060000 conventional PCI endpoint
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:3f:06.3: [8086:2db3] type 00 class 0x060000 conventional PCI endpoint
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci_bus 0000:3f: busn_res: [bus 3f-ff] end is updated to 3f
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci_bus 0000:3f: busn_res: can not insert [bus 3f] under domain [bus 00-ff] (conflicts with (null) [bus 00-7f])
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: PCI: pci_cache_line_size set to 64 bytes
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:04:00.0: BAR 0 [mem 0xe0000000-0xefffffff 64bit pref]: can't claim; no compatible bridge window
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:04:00.0: BAR 2 [mem 0xf0000000-0xf01fffff 64bit pref]: can't claim; no compatible bridge window
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:04:00.0: BAR 5 [mem 0xf7cc0000-0xf7cfffff]: can't claim; no compatible bridge window
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:04:00.1: BAR 0 [mem 0xf7cbc000-0xf7cbffff 64bit]: can't claim; no compatible bridge window
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:04:00.0: vgaarb: setting as boot VGA device
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:04:00.0: vgaarb: bridge control possible
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:04:00.0: vgaarb: VGA device added: decodes=io+mem,owns=io+mem,locks=none
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pnp 00:00: disabling [io  0x0800-0x085f] because it overlaps 0000:00:1f.0 BAR 13 [io  0x0800-0x087f]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pnp 00:00: disabling [io  0x0860-0x08ff] because it overlaps 0000:00:1f.0 BAR 13 [io  0x0800-0x087f]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci_bus 0000:00: max bus depth: 2 pci_try_num: 3
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:07.0: bridge window [mem 0x2a8000000-0x2bfffffff 64bit pref]: assigned
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:07.0: bridge window [mem 0xdc000000-0xdc0fffff]: assigned
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:01:00.0: PCI bridge to [bus 02]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:01:00.0:   bridge window [io  0xc000-0xcfff]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:01:00.0:   bridge window [mem 0xf7b00000-0xf7bfffff]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:01.0: PCI bridge to [bus 01-02]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:01.0:   bridge window [io  0xc000-0xcfff]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:01.0:   bridge window [mem 0xf7b00000-0xf7bfffff]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:03.0: PCI bridge to [bus 03]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:03.0:   bridge window [mem 0xf7e00000-0xf7efffff]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:04:00.0: BAR 0 [mem 0x2b0000000-0x2bfffffff 64bit pref]: assigned
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:04:00.0: BAR 2 [mem 0x2a8000000-0x2a81fffff 64bit pref]: assigned
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:04:00.0: BAR 5 [mem 0xdc000000-0xdc03ffff]: assigned
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:04:00.1: BAR 0 [mem 0xdc040000-0xdc043fff 64bit]: assigned
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:07.0: PCI bridge to [bus 04]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:07.0:   bridge window [io  0xd000-0xdfff]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:07.0:   bridge window [mem 0xdc000000-0xdc0fffff]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:07.0:   bridge window [mem 0x2a8000000-0x2bfffffff 64bit pref]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:1c.0: PCI bridge to [bus 05]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:1c.5: PCI bridge to [bus 06]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:1c.5:   bridge window [mem 0xf7a00000-0xf7afffff]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:1e.0: PCI bridge to [bus 07]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:1e.0:   bridge window [mem 0xf7900000-0xf79fffff]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci_bus 0000:00: resource 4 [io  0x0000-0xffff]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci_bus 0000:00: resource 5 [mem 0x00000000-0xffffffffff]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci_bus 0000:01: resource 0 [io  0xc000-0xcfff]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci_bus 0000:01: resource 1 [mem 0xf7b00000-0xf7bfffff]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci_bus 0000:02: resource 0 [io  0xc000-0xcfff]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci_bus 0000:02: resource 1 [mem 0xf7b00000-0xf7bfffff]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci_bus 0000:03: resource 1 [mem 0xf7e00000-0xf7efffff]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci_bus 0000:04: resource 0 [io  0xd000-0xdfff]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci_bus 0000:04: resource 1 [mem 0xdc000000-0xdc0fffff]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci_bus 0000:04: resource 2 [mem 0x2a8000000-0x2bfffffff 64bit pref]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci_bus 0000:06: resource 1 [mem 0xf7a00000-0xf7afffff]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci_bus 0000:07: resource 1 [mem 0xf7900000-0xf79fffff]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci_bus 0000:07: resource 4 [io  0x0000-0xffff]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci_bus 0000:07: resource 5 [mem 0x00000000-0xffffffffff]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci_bus 0000:20: max bus depth: 1 pci_try_num: 2
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:20:03.0: PCI bridge to [bus 22]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:20:03.0:   bridge window [mem 0xdfe00000-0xdfefffff]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:20:07.0: PCI bridge to [bus 23]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:20:07.0:   bridge window [mem 0xdfd00000-0xdfdfffff]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:20:09.0: PCI bridge to [bus 24]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:20:09.0:   bridge window [mem 0xdfc00000-0xdfcfffff]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci_bus 0000:20: resource 4 [io  0x0000-0xffff]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci_bus 0000:20: resource 5 [mem 0x00000000-0xffffffffff]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci_bus 0000:22: resource 1 [mem 0xdfe00000-0xdfefffff]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci_bus 0000:23: resource 1 [mem 0xdfd00000-0xdfdfffff]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci_bus 0000:24: resource 1 [mem 0xdfc00000-0xdfcfffff]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci_bus 0000:3f: max bus depth: 0 pci_try_num: 1
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci_bus 0000:3f: resource 4 [io  0x0000-0xffff]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci_bus 0000:3f: resource 5 [mem 0x00000000-0xffffffffff]
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:04:00.1: D0 power state depends on 0000:04:00.0
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: PCI: CLS 64 bytes, default 64
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:20:03.0: Adding to iommu group 0
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:20:07.0: Adding to iommu group 1
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:20:09.0: Adding to iommu group 2
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:00.0: Adding to iommu group 3
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:01.0: Adding to iommu group 4
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:03.0: Adding to iommu group 5
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:07.0: Adding to iommu group 6
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:14.0: Adding to iommu group 7
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:14.1: Adding to iommu group 8
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:14.2: Adding to iommu group 9
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:1a.0: Adding to iommu group 10
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:1a.1: Adding to iommu group 10
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:1a.2: Adding to iommu group 10
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:1a.7: Adding to iommu group 10
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:1b.0: Adding to iommu group 11
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:1c.0: Adding to iommu group 12
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:1c.5: Adding to iommu group 12
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:1d.0: Adding to iommu group 13
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:1d.1: Adding to iommu group 13
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:1d.2: Adding to iommu group 13
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:1d.7: Adding to iommu group 13
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:1e.0: Adding to iommu group 14
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:1f.0: Adding to iommu group 15
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:1f.2: Adding to iommu group 15
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:00:1f.3: Adding to iommu group 15
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:01:00.0: Adding to iommu group 16
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:02:00.0: Adding to iommu group 16
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:04:00.0: Adding to iommu group 17
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:04:00.1: Adding to iommu group 17
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:06:00.0: Adding to iommu group 12
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:07:0a.0: Adding to iommu group 14
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:20:14.0: Adding to iommu group 18
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:20:14.1: Adding to iommu group 19
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:20:14.2: Adding to iommu group 20
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:3f:00.0: Adding to iommu group 21
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:3f:00.1: Adding to iommu group 21
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:3f:02.0: Adding to iommu group 22
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:3f:02.1: Adding to iommu group 22
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:3f:02.2: Adding to iommu group 22
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:3f:02.3: Adding to iommu group 22
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:3f:02.4: Adding to iommu group 22
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:3f:02.5: Adding to iommu group 22
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:3f:03.0: Adding to iommu group 23
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:3f:03.1: Adding to iommu group 23
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:3f:03.2: Adding to iommu group 23
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:3f:03.4: Adding to iommu group 23
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:3f:04.0: Adding to iommu group 24
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:3f:04.1: Adding to iommu group 24
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:3f:04.2: Adding to iommu group 24
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:3f:04.3: Adding to iommu group 24
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:3f:05.0: Adding to iommu group 25
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:3f:05.1: Adding to iommu group 25
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:3f:05.2: Adding to iommu group 25
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:3f:05.3: Adding to iommu group 25
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:3f:06.0: Adding to iommu group 26
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:3f:06.1: Adding to iommu group 26
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:3f:06.2: Adding to iommu group 26
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:3f:06.3: Adding to iommu group 26
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: PCI-DMA: Using software bounce buffering for IO (SWIOTLB)
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: pcieport 0000:00:07.0: enabling device (0105 -> 0107)
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: shpchp: Standard Hot Plug PCI Controller Driver version: 0.4
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: uhci_hcd 0000:00:1a.0: UHCI Host Controller
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: uhci_hcd 0000:00:1a.0: new USB bus registered, assigned bus number 1
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: uhci_hcd 0000:00:1a.0: detected 2 ports
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: uhci_hcd 0000:00:1a.0: irq 16, io port 0x00001f20
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: uhci_hcd 0000:00:1a.0: unable to allocate consistent memory for frame list
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: uhci_hcd 0000:00:1a.0: startup error -16
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: uhci_hcd 0000:00:1a.0: USB bus 1 deregistered
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: ehci-pci 0000:00:1d.7: EHCI Host Controller
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: ehci-pci 0000:00:1d.7: new USB bus registered, assigned bus number 1
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: ehci-pci 0000:00:1d.7: debug port 1
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: ehci-pci 0000:00:1d.7: can't setup: -12
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: ehci-pci 0000:00:1d.7: USB bus 1 deregistered
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: ehci-pci 0000:00:1a.7: EHCI Host Controller
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: ehci-pci 0000:00:1a.7: new USB bus registered, assigned bus number 1
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: ehci-pci 0000:00:1a.7: debug port 1
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: ehci-pci 0000:00:1a.7: can't setup: -12
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: ehci-pci 0000:00:1a.7: USB bus 1 deregistered
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: ehci-pci 0000:00:1d.7: init 0000:00:1d.7 fail, -12
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: ehci-pci: probe of 0000:00:1d.7 failed with error -12
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: ehci-pci 0000:00:1a.7: init 0000:00:1a.7 fail, -12
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: uhci_hcd 0000:00:1a.0: init 0000:00:1a.0 fail, -16
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: uhci_hcd: probe of 0000:00:1a.0 failed with error -16
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: ehci-pci: probe of 0000:00:1a.7 failed with error -12
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: uhci_hcd 0000:00:1a.1: UHCI Host Controller
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: uhci_hcd 0000:00:1a.1: new USB bus registered, assigned bus number 1
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: uhci_hcd 0000:00:1a.1: detected 2 ports
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: uhci_hcd 0000:00:1a.1: irq 17, io port 0x00001f00
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: uhci_hcd 0000:00:1a.1: unable to allocate consistent memory for frame list
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: uhci_hcd 0000:00:1a.1: startup error -16
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: uhci_hcd 0000:00:1a.1: USB bus 1 deregistered
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: uhci_hcd 0000:00:1a.1: init 0000:00:1a.1 fail, -16
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: uhci_hcd: probe of 0000:00:1a.1 failed with error -16
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: uhci_hcd 0000:00:1a.2: UHCI Host Controller
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: uhci_hcd 0000:00:1a.2: new USB bus registered, assigned bus number 1
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: uhci_hcd 0000:00:1a.2: detected 2 ports
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: uhci_hcd 0000:00:1a.2: irq 22, io port 0x00001c00
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: uhci_hcd 0000:00:1a.2: unable to allocate consistent memory for frame list
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: uhci_hcd 0000:00:1a.2: startup error -16
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: uhci_hcd 0000:00:1a.2: USB bus 1 deregistered
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: uhci_hcd 0000:00:1a.2: init 0000:00:1a.2 fail, -16
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: uhci_hcd: probe of 0000:00:1a.2 failed with error -16
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: uhci_hcd 0000:00:1d.0: UHCI Host Controller
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: uhci_hcd 0000:00:1d.0: new USB bus registered, assigned bus number 1
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: uhci_hcd 0000:00:1d.0: detected 2 ports
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: uhci_hcd 0000:00:1d.0: irq 23, io port 0x00001f80
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: uhci_hcd 0000:00:1d.0: unable to allocate consistent memory for frame list
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: uhci_hcd 0000:00:1d.0: startup error -16
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: uhci_hcd 0000:00:1d.0: USB bus 1 deregistered
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: uhci_hcd 0000:00:1d.0: init 0000:00:1d.0 fail, -16
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: uhci_hcd: probe of 0000:00:1d.0 failed with error -16
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: uhci_hcd 0000:00:1d.1: UHCI Host Controller
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: uhci_hcd 0000:00:1d.1: new USB bus registered, assigned bus number 1
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: uhci_hcd 0000:00:1d.1: detected 2 ports
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: uhci_hcd 0000:00:1d.1: irq 17, io port 0x00001f60
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: uhci_hcd 0000:00:1d.1: unable to allocate consistent memory for frame list
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: uhci_hcd 0000:00:1d.1: startup error -16
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: uhci_hcd 0000:00:1d.1: USB bus 1 deregistered
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: uhci_hcd 0000:00:1d.1: init 0000:00:1d.1 fail, -16
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: uhci_hcd: probe of 0000:00:1d.1 failed with error -16
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: uhci_hcd 0000:00:1d.2: UHCI Host Controller
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: uhci_hcd 0000:00:1d.2: new USB bus registered, assigned bus number 1
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: uhci_hcd 0000:00:1d.2: detected 2 ports
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: uhci_hcd 0000:00:1d.2: irq 18, io port 0x00001f40
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: uhci_hcd 0000:00:1d.2: unable to allocate consistent memory for frame list
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: uhci_hcd 0000:00:1d.2: startup error -16
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: uhci_hcd 0000:00:1d.2: USB bus 1 deregistered
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: uhci_hcd 0000:00:1d.2: init 0000:00:1d.2 fail, -16
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: uhci_hcd: probe of 0000:00:1d.2 failed with error -16
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: platform eisa.0: Cannot allocate resource for EISA slot 1
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: tg3 0000:06:00.0 eth0: Tigon3 [partno(BCM95761) rev 5761100] (PCI Express) MAC address b8:ac:6f:1a:97:d8
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: ata1: SATA max UDMA/133 abar m2048@0xff970000 port 0xff970100 irq 32 lpm-pol 0
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: ata2: SATA max UDMA/133 abar m2048@0xff970000 port 0xff970180 irq 32 lpm-pol 0
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: ata3: SATA max UDMA/133 abar m2048@0xff970000 port 0xff970200 irq 32 lpm-pol 0
+Dec 19 14:58:10 madxxx2003-Precision-WorkStation-T7500 kernel: ata6: SATA max UDMA/133 abar m2048@0xff970000 port 0xff970380 irq 32 lpm-pol 0
+Dec 19 14:58:16 madxxx2003-Precision-WorkStation-T7500 kernel: EDAC PCI0: Giving out device to module i7core_edac controller EDAC PCI controller: DEV 0000:3f:03.0 (POLLED)
+Dec 19 14:58:16 madxxx2003-Precision-WorkStation-T7500 kernel: ACPI Warning: SystemIO range 0x0000000000000828-0x000000000000082F conflicts with OpRegion 0x0000000000000828-0x000000000000082D (\GLBC) (20230628/utaddress-204)
+Dec 19 14:58:16 madxxx2003-Precision-WorkStation-T7500 kernel: ACPI Warning: SystemIO range 0x0000000000000828-0x000000000000082F conflicts with OpRegion 0x000000000000082A-0x000000000000082A (\SACT) (20230628/utaddress-204)
+Dec 19 14:58:16 madxxx2003-Precision-WorkStation-T7500 kernel: ACPI Warning: SystemIO range 0x0000000000000828-0x000000000000082F conflicts with OpRegion 0x0000000000000828-0x0000000000000828 (\SSTS) (20230628/utaddress-204)
+Dec 19 14:58:16 madxxx2003-Precision-WorkStation-T7500 kernel: ACPI: OSL: Resource conflict; ACPI support missing from driver?
+Dec 19 14:58:16 madxxx2003-Precision-WorkStation-T7500 kernel: lpc_ich: Resource conflict(s) found affecting gpio_ich
+Dec 19 14:58:16 madxxx2003-Precision-WorkStation-T7500 kernel: i801_smbus 0000:00:1f.3: SMBus using PCI interrupt
+Dec 19 14:58:16 madxxx2003-Precision-WorkStation-T7500 kernel: input: HDA Intel Mic as /devices/pci0000:00/0000:00:1b.0/sound/card0/input5
+Dec 19 14:58:16 madxxx2003-Precision-WorkStation-T7500 kernel: input: HDA Intel Line as /devices/pci0000:00/0000:00:1b.0/sound/card0/input6
+Dec 19 14:58:16 madxxx2003-Precision-WorkStation-T7500 kernel: input: HDA Intel Line Out as /devices/pci0000:00/0000:00:1b.0/sound/card0/input7
+Dec 19 14:58:16 madxxx2003-Precision-WorkStation-T7500 kernel: input: HDA Intel Front Headphone as /devices/pci0000:00/0000:00:1b.0/sound/card0/input8
+Dec 19 14:58:21 madxxx2003-Precision-WorkStation-T7500 kernel: amdgpu 0000:04:00.0: No more image in the PCI ROM
+Dec 19 14:58:21 madxxx2003-Precision-WorkStation-T7500 kernel: amdgpu 0000:04:00.0: amdgpu: Fetched VBIOS from ROM BAR
+Dec 19 14:58:21 madxxx2003-Precision-WorkStation-T7500 kernel: amdgpu 0000:04:00.0: amdgpu: PCIE atomic ops is not supported
+Dec 19 14:58:21 madxxx2003-Precision-WorkStation-T7500 kernel: [drm] Detected VRAM RAM=4096M, BAR=256M
+Dec 19 14:59:25 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:04:00.0: vgaarb: deactivate vga console
+Dec 19 14:59:25 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:04:00.0: BAR 0 [mem 0x2b0000000-0x2bfffffff 64bit pref]: releasing
+Dec 19 14:59:25 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:04:00.0: BAR 2 [mem 0x2a8000000-0x2a81fffff 64bit pref]: releasing
+Dec 19 14:59:25 madxxx2003-Precision-WorkStation-T7500 kernel: pcieport 0000:00:07.0: bridge window [mem 0x2a8000000-0x2bfffffff 64bit pref]: releasing
+Dec 19 14:59:25 madxxx2003-Precision-WorkStation-T7500 kernel: pcieport 0000:00:07.0: bridge window [mem 0x300000000-0x47fffffff 64bit pref]: assigned
+Dec 19 14:59:25 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:04:00.0: BAR 0 [mem 0x300000000-0x3ffffffff 64bit pref]: assigned
+Dec 19 14:59:25 madxxx2003-Precision-WorkStation-T7500 kernel: pci 0000:04:00.0: BAR 2 [mem 0x400000000-0x4001fffff 64bit pref]: assigned
+Dec 19 14:59:25 madxxx2003-Precision-WorkStation-T7500 kernel: pcieport 0000:00:07.0: PCI bridge to [bus 04]
+Dec 19 14:59:25 madxxx2003-Precision-WorkStation-T7500 kernel: pcieport 0000:00:07.0:   bridge window [io  0xd000-0xdfff]
+Dec 19 14:59:25 madxxx2003-Precision-WorkStation-T7500 kernel: pcieport 0000:00:07.0:   bridge window [mem 0xdc000000-0xdc0fffff]
+Dec 19 14:59:25 madxxx2003-Precision-WorkStation-T7500 kernel: pcieport 0000:00:07.0:   bridge window [mem 0x300000000-0x47fffffff 64bit pref]
+Dec 19 14:59:30 madxxx2003-Precision-WorkStation-T7500 kernel: amdgpu 0000:04:00.0: No more image in the PCI ROM
+Dec 19 14:59:30 madxxx2003-Precision-WorkStation-T7500 kernel: amdgpu 0000:04:00.0: amdgpu: Fetched VBIOS from ROM BAR
+Dec 19 14:59:30 madxxx2003-Precision-WorkStation-T7500 kernel: amdgpu 0000:04:00.0: amdgpu: PCIE atomic ops is not supported
+Dec 19 14:59:30 madxxx2003-Precision-WorkStation-T7500 kernel: [drm] Detected VRAM RAM=4096M, BAR=4096M
+Dec 19 14:59:30 madxxx2003-Precision-WorkStation-T7500 kernel: sysfs: cannot create duplicate filename '/devices/pci0000:00/0000:00:07.0/0000:04:00.0/mem_info_preempt_used'
+Dec 19 14:59:30 madxxx2003-Precision-WorkStation-T7500 kernel:  amdgpu_pci_probe+0x1c1/0x600 [amdgpu]
+Dec 19 14:59:30 madxxx2003-Precision-WorkStation-T7500 kernel:  local_pci_probe+0x47/0xb0
+Dec 19 14:59:30 madxxx2003-Precision-WorkStation-T7500 kernel:  pci_call_probe+0x55/0x1a0
+Dec 19 14:59:30 madxxx2003-Precision-WorkStation-T7500 kernel:  pci_device_probe+0x84/0x120
+madxxx2003@madxxx2003-Precision-WorkStation-T7500:~$
