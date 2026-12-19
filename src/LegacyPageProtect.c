@@ -323,7 +323,7 @@ LegacyProtectIdentityRange(
         ++Absent;
       } else {
         *Leaf.Entry = EntryValue & ~PT_PRESENT;
-        AsmInvlpg((VOID *)(UINTN)Address);
+        FlushTlbPage(Address);
         if ((*Leaf.Entry & PT_PRESENT) != 0) return EFI_DEVICE_ERROR;
         ++Protected;
       }
