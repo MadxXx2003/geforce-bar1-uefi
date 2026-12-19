@@ -131,6 +131,7 @@ STATIC EFI_STATUS InstallPrivateRoot(VOID) {
   UINT8 *Base;
   EFI_STATUS Status;
   UINTN FadtCount = 0, RsdtFadtCount = 0;
+  UINTN XsdtDsdtCount = 0, RsdtDsdtCount = 0;
   UINT64 OldDsdtAddress = 0;
   T7500_OLD_RANGE OldRanges[ACPI_MAX_ZERO_RANGES];
   UINTN OldRangeCount = 0, OldRangesWiped = 0;
@@ -231,6 +232,24 @@ STATIC EFI_STATUS InstallPrivateRoot(VOID) {
     return EFI_COMPROMISED_DATA;
   }
 
+  // Some firmware/OS combinations also list the DSDT directly in a root
+  // table, in addition to the standard FADT reference. Never leave a direct
+  // root-table pointer aimed at the DSDT that we are about to retire.
+  for (I = 0; I < EntryCount; ++I) {
+    T7500_ACPI_HEADER *Table = (T7500_ACPI_HEADER *)(UINTN)OldEntries[I];
+    if (Table->Signature == ACPI_SIG_DSDT) {
+      if (OldEntries[I] != OldDsdtAddress) return EFI_COMPROMISED_DATA;
+      ++XsdtDsdtCount;
+    }
+  }
+  for (I = 0; I < RsdtCount; ++I) {
+    T7500_ACPI_HEADER *Table = (T7500_ACPI_HEADER *)(UINTN)OldRsdtEntries[I];
+    if (Table->Signature == ACPI_SIG_DSDT) {
+      if ((UINT64)OldRsdtEntries[I] != OldDsdtAddress) return EFI_COMPROMISED_DATA;
+      ++RsdtDsdtCount;
+    }
+  }
+
   XsdtLength = sizeof(T7500_ACPI_HEADER) + NewEntryCount * sizeof(UINT64);
   RsdpOffset = 0;
   XsdtOffset = ALIGN_VALUE(sizeof(T7500_RSDP), 16);
@@ -267,8 +286,13 @@ STATIC EFI_STATUS InstallPrivateRoot(VOID) {
     UINTN Out = 0;
     for (I = 0; I < EntryCount; ++I) {
       T7500_ACPI_HEADER *Table = (T7500_ACPI_HEADER *)(UINTN)OldEntries[I];
-      NewEntries[Out++] = IsFadtTable(Table)
-                            ? (UINT64)(UINTN)NewFadt : OldEntries[I];
+      if (IsFadtTable(Table)) {
+        NewEntries[Out++] = (UINT64)(UINTN)NewFadt;
+      } else if (Table->Signature == ACPI_SIG_DSDT) {
+        NewEntries[Out++] = (UINT64)(UINTN)NewDsdt;
+      } else {
+        NewEntries[Out++] = OldEntries[I];
+      }
     }
     if (Out != NewEntryCount) return EFI_COMPROMISED_DATA;
   }
@@ -281,8 +305,13 @@ STATIC EFI_STATUS InstallPrivateRoot(VOID) {
     UINTN Out = 0;
     for (I = 0; I < RsdtCount; ++I) {
       T7500_ACPI_HEADER *Table = (T7500_ACPI_HEADER *)(UINTN)OldRsdtEntries[I];
-      NewRsdtEntries[Out++] = IsFadtTable(Table)
-                                ? (UINT32)(UINTN)NewFadt : OldRsdtEntries[I];
+      if (IsFadtTable(Table)) {
+        NewRsdtEntries[Out++] = (UINT32)(UINTN)NewFadt;
+      } else if (Table->Signature == ACPI_SIG_DSDT) {
+        NewRsdtEntries[Out++] = (UINT32)(UINTN)NewDsdt;
+      } else {
+        NewRsdtEntries[Out++] = OldRsdtEntries[I];
+      }
     }
     if (Out != NewRsdtCount) return EFI_COMPROMISED_DATA;
   }
@@ -327,7 +356,7 @@ STATIC EFI_STATUS InstallPrivateRoot(VOID) {
         NewFadt, (UINT32)FadtLength);
   Bar1LogPrint(L"Private XSDT=%p entries=%u; RSDT=%p entries=%u.\n",
         NewXsdt, (UINT32)NewEntryCount, NewRsdt, (UINT32)NewRsdtCount);
-  Bar1LogPrint(L"ACPI ROOT: preserved all %u XSDT and %u RSDT entries; replaced only the FADT.\n",
+  Bar1LogPrint(L"ACPI ROOT: preserved all %u XSDT and %u RSDT entries; redirected FADT and any direct DSDT entries.\n",
         (UINT32)EntryCount, (UINT32)RsdtCount);
   Bar1LogPrint(L"Unmodified firmware tables remain advertised; cloned FADT retains original FACS pointers.\n");
 
@@ -407,6 +436,10 @@ STATIC EFI_STATUS InstallPrivateRoot(VOID) {
         ++XsdtFadtCount;
         if (Table == NewFadt) XsdtHasPrivateFadt = TRUE;
       }
+      if (Table->Signature == ACPI_SIG_DSDT && Table != NewDsdt) {
+        Bar1LogPrint(L"FAIL: XSDT still advertises an old DSDT at index %u.\n", (UINT32)J);
+        return EFI_COMPROMISED_DATA;
+      }
     }
     AdvertisedRsdtEntries = (UINT32 *)((UINT8 *)AdvertisedRsdt + sizeof(T7500_ACPI_HEADER));
     for (J = 0; J < (AdvertisedRsdt->Length - sizeof(T7500_ACPI_HEADER)) / sizeof(UINT32); ++J) {
@@ -418,6 +451,10 @@ STATIC EFI_STATUS InstallPrivateRoot(VOID) {
       if (IsFadtTable(Table)) {
         ++RsdtFadtCount;
         if (Table == NewFadt) RsdtHasPrivateFadt = TRUE;
+      }
+      if (Table->Signature == ACPI_SIG_DSDT && Table != NewDsdt) {
+        Bar1LogPrint(L"FAIL: RSDT still advertises an old DSDT at index %u.\n", (UINT32)J);
+        return EFI_COMPROMISED_DATA;
       }
     }
     if (XsdtFadtCount != 1 || RsdtFadtCount != 1 ||
