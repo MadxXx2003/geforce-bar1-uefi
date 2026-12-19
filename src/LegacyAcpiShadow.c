@@ -116,7 +116,6 @@ STATIC EFI_STATUS ValidateAnyAcpiTable(
   if (Table == NULL || TableLength == NULL) return EFI_INVALID_PARAMETER;
   CopyMem(&Length, Table + 4, sizeof(Length));
   if (Length < 36 || Length > 0x1000000 ||
-      CompareMem(Table, "\\0\\0\\0\\0", 4) == 0 ||
       Checksum8(Table, Length) != 0) return EFI_COMPROMISED_DATA;
   *TableLength = Length;
   return EFI_SUCCESS;
@@ -154,8 +153,8 @@ STATIC EFI_STATUS ValidatePrivateAcpiChain(
     Table = (CONST UINT8 *)(UINTN)Address;
     if (EFI_ERROR(ValidateAnyAcpiTable(Table, &TableLength)))
       return EFI_COMPROMISED_DATA;
-    Bar1LogPrint(L"ACPI VERIFY: XSDT[%u] %a @ %016lx len=%u checksum=valid.\\n",
-                 (UINT32)Index, (CONST CHAR8 *)Table, Address, TableLength);
+    Bar1LogPrint(L"ACPI VERIFY: XSDT[%u] sig=%c%c%c%c @ %016lx len=%u checksum=valid.\\n",
+                 (UINT32)Index, Table[0], Table[1], Table[2], Table[3], Address, TableLength);
     if (CompareMem(Table, "FACP", 4) == 0) {
       Fadt = Table;
       FadtAddress = Address;
@@ -198,8 +197,8 @@ STATIC EFI_STATUS ValidatePrivateAcpiChain(
         Table = (CONST UINT8 *)(UINTN)Address;
         if (EFI_ERROR(ValidateAnyAcpiTable(Table, &TableLength)))
           return EFI_COMPROMISED_DATA;
-        Bar1LogPrint(L"ACPI VERIFY: RSDT[%u] %a @ %08x len=%u checksum=valid.\\n",
-                     (UINT32)Index, (CONST CHAR8 *)Table, Address, TableLength);
+        Bar1LogPrint(L"ACPI VERIFY: RSDT[%u] sig=%c%c%c%c @ %08x len=%u checksum=valid.\\n",
+                     (UINT32)Index, Table[0], Table[1], Table[2], Table[3], Address, TableLength);
         if (CompareMem(Table, "FACP", 4) == 0) {
           ++RsdtFadtCount;
           if ((UINT64)Address != FadtAddress) return EFI_COMPROMISED_DATA;
