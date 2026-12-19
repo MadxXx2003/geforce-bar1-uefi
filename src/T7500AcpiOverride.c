@@ -231,6 +231,10 @@ STATIC EFI_STATUS InstallPrivateRoot(VOID) {
     Bar1LogPrint(L"ERROR: firmware FADT has no DSDT pointer.\n");
     return EFI_COMPROMISED_DATA;
   }
+  // Preserve this physical address in the log so any later fault address
+  // can be compared against the retired firmware FADT/DSDT locations.
+  Bar1LogPrint(L"ORIGINAL FADT=%p len=%u; original DSDT=%016lx.\n",
+               OldFadt, FadtLength, OldDsdtAddress);
 
   // Some firmware/OS combinations also list the DSDT directly in a root
   // table, in addition to the standard FADT reference. Never leave a direct
