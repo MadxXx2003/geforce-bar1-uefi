@@ -1,71 +1,66 @@
-# GeForce BAR1 UEFI — AMD RX 570 / Clover branch
+# T7500 RX 570 Linux PCI resource-map emulation
 
-This branch adds an AMD Polaris path for the XFX Radeon RX 570 (PCI ID
-`1002:67DF`) in a Dell Precision T7500 that has legacy BIOS firmware.
+Experimental Clover UEFI application for the legacy-BIOS Dell Precision T7500.
+The transaction is based on the successful Linux allocation and is limited to
+Root Port 7 (00:07.0), RX 570 (04:00.0), and HDMI audio (04:00.1).
 
-## Execution environment
+## Target resource map
 
-The T7500 does not provide native UEFI. The application is intended to be
-launched by **Clover**, which supplies the UEFI application environment.
-It does not assume that DXE GCD services or native motherboard UEFI resource
-allocation services exist.
+| Function | Resource | Target |
+|---|---|---|
+| Root Port 7 | Bus numbers | primary 00, secondary 04, subordinate 04 |
+| Root Port 7 | I/O window | 0000D000-0000DFFF |
+| Root Port 7 | Non-prefetchable MMIO | DC000000-DC0FFFFF |
+| Root Port 7 | 64-bit prefetchable MMIO | 300000000-47FFFFFFF |
+| RX 570 | BAR0 | 4 GiB at 300000000 |
+| RX 570 | BAR2 | 2 MiB at 400000000 |
+| RX 570 | BAR4 | I/O at DC00 (unchanged) |
+| RX 570 | BAR5 | 256 KiB at DC000000 |
+| HDMI audio | BAR0 | 16 KiB at DC040000 |
 
-## AMD path status
+The 64-bit prefetch-window encoding for the 12-GiB through 18-GiB aperture is
+low dword 0x7FF10001, upper base 0x00000003, upper limit 0x00000004.
+The limit field is 0x7FF in 1-MiB units; 0x00110001 is not the correct
+encoding for this 6-GiB window.
 
-The AMD path is intentionally separate from the NVIDIA Turing implementation:
+## Transaction behavior
 
-- Finds the RX 570 by PCI vendor/device ID rather than assuming a BDF.
-- Finds the closest enumerated upstream Type-1 PCI bridge from its bus range.
-- Reads the standard PCIe Resizable BAR extended capability.
-- Checks the BAR0 size bitmap for the 4-GiB selector (12).
-- Reads BAR0's assigned base and checks whether the closest bridge's
-  prefetchable window covers the current BAR0 range.
-- Does not access NVIDIA private VSEC registers.
-- Does not disconnect, disable, or remove USB-C/UCSI functions.
-- Performs a narrowly scoped, reversible PCI transaction only when the
-  discovered topology and original register values exactly match the captured
-  T7500 baseline: GPU 04:00.0 and upstream bridge 00:07.0.
-- Checks the UEFI memory map for collisions with the target BAR apertures.
-- Disables only GPU memory decoding, selects 4-GiB BAR0, assigns BAR0/BAR2,
-  programs only 00:07.0's 64-bit prefetchable window, verifies readback,
-  then restores the original GPU command register.
-- Attempts register rollback on any transaction failure. Logging switches to
-  file-only before moving BAR0 because the active GOP framebuffer is backed
-  by that BAR.
-- Does not modify ACPI tables, other root bridges, the HDMI-audio function,
-  or unrelated PCI devices.
+- Requires Intel 8086:340E at 00:07.0, AMD 1002:67DF at 04:00.0, and AMD
+  1002:AAF0 at 04:00.1, plus bus numbering 00/04/04.
+- Requires BAR0 ReBAR support for the 4-GiB selector (12).
+- Accepts the captured starting endpoint BAR/ReBAR and prefetch-window state,
+  or recognizes the exact target state and performs read-only verification.
+- Snapshots touched BARs, ReBAR control, bridge windows, and endpoint command
+  registers before writing.
+- Disables GPU/audio memory decoding, resizes and relocates BAR0/BAR2/BAR5
+  and audio BAR0, then programs only Root Port 7's three resource windows.
+- Reads back the registers and checks the complete target map before
+  restoring endpoint memory decoding.
+- Attempts rollback on failure. If rollback fails, do not chainboot; power
+  cycle and inspect the PCI state.
+- Does not modify other bridges/devices, ACPI tables, root-bridge _CRS,
+  Clover's root-bridge descriptors, or Windows resource descriptions.
 
-This is an experimental firmware-level remap, not a guarantee that Clover's
-root-bridge resource view or Windows ACPI _CRS descriptions agree with the
-new aperture. The EFI memory-map collision check does not reserve a host-bridge
-MMIO aperture. If Windows does not enumerate the card or reports a resource
-conflict, capture bar1-log.txt and return to the ACPI/root-bridge resource
-handoff. Do not treat a successful PCI config readback as proof that Windows
-accepted the new resource map.
+## Important limitations
 
-## GOP status and next implementation step
+This reproduces the final PCI configuration-space assignments observed under
+Linux. It does not reproduce Linux's global pci=nocrs/realloc=on enumeration
+algorithm, host-bridge resource negotiation, ACPI _CRS changes, or OS-level
+resource reservation. The Linux run ignored ACPI host-bridge windows; this
+EFI application does not repair Clover's root-bridge descriptor list and
+cannot guarantee Windows will accept the resulting map.
 
-The current build still reconnects the Clover legacy-BIOS video driver after the BAR move. A successful ConnectController() or the existence of a GOP protocol does not prove that it exposes a usable RX 570 linear framebuffer; the observed 640x480 PixelBltOnly fallback is not a GPU-backed GOP. PCI remap success and display/GOP success are therefore reported separately.
+The Linux kernel log described the prefetch window as 64-bit while one lspci
+rendering annotated it as 32-bit. This application writes the 64-bit
+register encoding. Raw config-space validation is still required to confirm
+the hardware's actual decode behavior.
 
-A first project-owned component now probes the RX 570 legacy INT 10h/VBE interface using EDK II BaseLib's x64 16-bit thunk. It enumerates VBE modes read-only and logs linear-framebuffer candidates, translating the VBE-reported 32-bit framebuffer address only when it falls inside the captured original BAR0 aperture. It does not set a mode or publish GOP yet. The next stage is to request a selected LFB mode and validate the actual framebuffer before installing our own GOP. Until that exists and passes validation, the current GOP must be treated as fallback-only.
+## Build and test
 
-## Build
+GitHub Actions builds GeForceBar1Uefi.efi. Place the artifact on a FAT32
+volume visible to Clover and launch it from Clover's UEFI Shell or app
+browser. Review bar1-log.txt before booting an OS. The application returns
+to Clover and does not automatically chainload Windows or Linux.
 
-Push to this branch and run **Actions → Build Clover AMD RX 570 UEFI application**.
-The workflow builds `GeForceBar1Uefi.efi` with EDK II and publishes it as an
-Actions artifact.
-
-## Test
-
-1. Download the Actions artifact.
-2. Place `GeForceBar1Uefi.efi` on a FAT32 volume visible to Clover.
-3. Launch it from Clover's UEFI Shell or Clover's application/file browser.
-4. Save the complete preflight output and log.
-
-Do not run the NVIDIA branch's fixed-address transaction on this machine.
-
-## Upstream references
-
-- [TianoCore EDK II](https://github.com/tianocore/edk2)
-- [Linux PCI resource allocation](https://github.com/torvalds/linux)
-- [Original GeForce BAR1 research](https://github.com/noon-at-cgn/geforce-bar1-resize)
+This is experimental firmware-level PCI programming. Keep a recovery path
+available; successful register read-back alone does not prove OS acceptance.
