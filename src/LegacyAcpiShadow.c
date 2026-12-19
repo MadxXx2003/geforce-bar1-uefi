@@ -107,6 +107,21 @@ STATIC EFI_STATUS ValidateAcpiTable(
   return EFI_SUCCESS;
 }
 
+STATIC EFI_STATUS ValidateAnyAcpiTable(
+  IN CONST UINT8 *Table,
+  OUT UINT32 *TableLength
+  )
+{
+  UINT32 Length;
+  if (Table == NULL || TableLength == NULL) return EFI_INVALID_PARAMETER;
+  CopyMem(&Length, Table + 4, sizeof(Length));
+  if (Length < 36 || Length > 0x1000000 ||
+      CompareMem(Table, "\\0\\0\\0\\0", 4) == 0 ||
+      Checksum8(Table, Length) != 0) return EFI_COMPROMISED_DATA;
+  *TableLength = Length;
+  return EFI_SUCCESS;
+}
+
 /* Independently re-walk the advertised EFI ACPI graph immediately before
  * Windows is started. This verifies the exact path Windows documents:
  * EFI configuration table -> RSDP -> XSDT -> FADT -> DSDT. */
@@ -116,9 +131,10 @@ STATIC EFI_STATUS ValidatePrivateAcpiChain(
   )
 {
   CONST UINT8 *Xsdt, *Fadt = NULL, *Dsdt;
-  UINT64 XsdtAddress, DsdtAddress;
-  UINT32 XsdtLength, FadtLength, DsdtLength;
-  UINTN EntryCount, Index, FadtCount = 0;
+  UINT64 XsdtAddress, DsdtAddress, FadtAddress = 0;
+  UINT32 XsdtLength, FadtLength, DsdtLength, TableLength;
+  UINTN EntryCount, Index, FadtCount = 0, RsdtFadtCount = 0;
+  UINTN XsdtDsdtCount = 0, RsdtDsdtCount = 0;
   UINT32 Dsdt32;
   UINT64 Dsdt64;
 
@@ -136,8 +152,13 @@ STATIC EFI_STATUS ValidatePrivateAcpiChain(
     CopyMem(&Address, Xsdt + 36 + (Index * sizeof(UINT64)), sizeof(Address));
     if (Address == 0) return EFI_COMPROMISED_DATA;
     Table = (CONST UINT8 *)(UINTN)Address;
+    if (EFI_ERROR(ValidateAnyAcpiTable(Table, &TableLength)))
+      return EFI_COMPROMISED_DATA;
+    Bar1LogPrint(L"ACPI VERIFY: XSDT[%u] %a @ %016lx len=%u checksum=valid.\\n",
+                 (UINT32)Index, (CONST CHAR8 *)Table, Address, TableLength);
     if (CompareMem(Table, "FACP", 4) == 0) {
       Fadt = Table;
+      FadtAddress = Address;
       ++FadtCount;
     }
   }
@@ -147,7 +168,11 @@ STATIC EFI_STATUS ValidatePrivateAcpiChain(
 
   CopyMem(&Dsdt32, Fadt + 40, sizeof(Dsdt32));
   CopyMem(&Dsdt64, Fadt + 140, sizeof(Dsdt64));
-  DsdtAddress = (Dsdt64 != 0) ? Dsdt64 : Dsdt32;
+  // This project deliberately places the replacement DSDT below 4 GiB,
+  // therefore both legacy and extended FADT pointers must identify it.
+  if (Dsdt32 == 0 || Dsdt64 == 0 || Dsdt64 != (UINT64)Dsdt32)
+    return EFI_COMPROMISED_DATA;
+  DsdtAddress = Dsdt64;
   if (DsdtAddress == 0) return EFI_COMPROMISED_DATA;
   Dsdt = (CONST UINT8 *)(UINTN)DsdtAddress;
   if (EFI_ERROR(ValidateAcpiTable(Dsdt, "DSDT", 36, 0x100000, &DsdtLength)))
@@ -163,7 +188,44 @@ STATIC EFI_STATUS ValidatePrivateAcpiChain(
     Rsdt = (CONST UINT8 *)(UINTN)RsdtAddress;
     if (EFI_ERROR(ValidateAcpiTable(Rsdt, "RSDT", 36, 0x10000, &RsdtLength)) ||
         ((RsdtLength - 36) % sizeof(UINT32)) != 0) return EFI_COMPROMISED_DATA;
+    {
+      UINTN Count = (RsdtLength - 36) / sizeof(UINT32);
+      for (Index = 0; Index < Count; ++Index) {
+        UINT32 Address;
+        CONST UINT8 *Table;
+        CopyMem(&Address, Rsdt + 36 + (Index * sizeof(UINT32)), sizeof(Address));
+        if (Address == 0) return EFI_COMPROMISED_DATA;
+        Table = (CONST UINT8 *)(UINTN)Address;
+        if (EFI_ERROR(ValidateAnyAcpiTable(Table, &TableLength)))
+          return EFI_COMPROMISED_DATA;
+        Bar1LogPrint(L"ACPI VERIFY: RSDT[%u] %a @ %08x len=%u checksum=valid.\\n",
+                     (UINT32)Index, (CONST CHAR8 *)Table, Address, TableLength);
+        if (CompareMem(Table, "FACP", 4) == 0) {
+          ++RsdtFadtCount;
+          if ((UINT64)Address != FadtAddress) return EFI_COMPROMISED_DATA;
+        }
+        if (CompareMem(Table, "DSDT", 4) == 0) {
+          ++RsdtDsdtCount;
+          if ((UINT64)Address != DsdtAddress) return EFI_COMPROMISED_DATA;
+        }
+      }
+    }
   }
+  if (RsdtFadtCount != 1) return EFI_COMPROMISED_DATA;
+  // If a root table directly advertises the DSDT, it must not retain the
+  // retired firmware DSDT pointer.
+  for (Index = 0; Index < EntryCount; ++Index) {
+    UINT64 Address;
+    CONST UINT8 *Table;
+    CopyMem(&Address, Xsdt + 36 + (Index * sizeof(UINT64)), sizeof(Address));
+    Table = (CONST UINT8 *)(UINTN)Address;
+    if (CompareMem(Table, "DSDT", 4) == 0) {
+      ++XsdtDsdtCount;
+      if (Address != DsdtAddress) return EFI_COMPROMISED_DATA;
+    }
+  }
+  Bar1LogPrint(L"ACPI VERIFY: FADT=%016lx DSDT=%016lx; direct DSDT entries XSDT=%u RSDT=%u.\\n",
+               FadtAddress, DsdtAddress, (UINT32)XsdtDsdtCount, (UINT32)RsdtDsdtCount);
   return EFI_SUCCESS;
 }
 
