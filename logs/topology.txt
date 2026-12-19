@@ -1,0 +1,53 @@
+-+-[0000:00]-+-00.0  Intel Corporation 5520 I/O Hub to ESI Port
+ |           +-01.0-[01-02]----00.0-[02]----00.0  Conexant Systems, Inc. HSF 56k HSFi Modem
+ |           +-03.0-[03]--
+ |           +-07.0-[04]--+-00.0  Advanced Micro Devices, Inc. [AMD/ATI] Ellesmere [Radeon RX 470/480/570/570X/580/580X/590]
+ |           |            \-00.1  Advanced Micro Devices, Inc. [AMD/ATI] Ellesmere HDMI Audio [Radeon RX 470/480 / 570/580/590]
+ |           +-14.0  Intel Corporation 7500/5520/5500/X58 I/O Hub System Management Registers
+ |           +-14.1  Intel Corporation 7500/5520/5500/X58 I/O Hub GPIO and Scratch Pad Registers
+ |           +-14.2  Intel Corporation 7500/5520/5500/X58 I/O Hub Control Status and RAS Registers
+ |           +-1a.0  Intel Corporation 82801JI (ICH10 Family) USB UHCI Controller #4
+ |           +-1a.1  Intel Corporation 82801JI (ICH10 Family) USB UHCI Controller #5
+ |           +-1a.2  Intel Corporation 82801JI (ICH10 Family) USB UHCI Controller #6
+ |           +-1a.7  Intel Corporation 82801JI (ICH10 Family) USB2 EHCI Controller #2
+ |           +-1b.0  Intel Corporation 82801JI (ICH10 Family) HD Audio Controller
+ |           +-1c.0-[05]--
+ |           +-1c.5-[06]----00.0  Broadcom Inc. and subsidiaries NetXtreme BCM5761 Gigabit Ethernet PCIe
+ |           +-1d.0  Intel Corporation 82801JI (ICH10 Family) USB UHCI Controller #1
+ |           +-1d.1  Intel Corporation 82801JI (ICH10 Family) USB UHCI Controller #2
+ |           +-1d.2  Intel Corporation 82801JI (ICH10 Family) USB UHCI Controller #3
+ |           +-1d.7  Intel Corporation 82801JI (ICH10 Family) USB2 EHCI Controller #1
+ |           +-1e.0-[07]----0a.0  Texas Instruments TSB43AB22A IEEE-1394a-2000 Controller (PHY/Link) [iOHCI-Lynx]
+ |           +-1f.0  Intel Corporation 82801JIR (ICH10R) LPC Interface Controller
+ |           +-1f.2  Intel Corporation 82801JI (ICH10 Family) SATA AHCI Controller
+ |           \-1f.3  Intel Corporation 82801JI (ICH10 Family) SMBus Controller
+ +-[0000:20]-+-03.0-[22]--
+ |           +-07.0-[23]--
+ |           +-09.0-[24]--
+ |           +-14.0  Intel Corporation 7500/5520/5500/X58 I/O Hub System Management Registers
+ |           +-14.1  Intel Corporation 7500/5520/5500/X58 I/O Hub GPIO and Scratch Pad Registers
+ |           \-14.2  Intel Corporation 7500/5520/5500/X58 I/O Hub Control Status and RAS Registers
+ \-[0000:3f]-+-00.0  Intel Corporation Xeon 5600 Series QuickPath Architecture Generic Non-core Registers
+             +-00.1  Intel Corporation Xeon 5600 Series QuickPath Architecture System Address Decoder
+             +-02.0  Intel Corporation Xeon 5600 Series QPI Link 0
+             +-02.1  Intel Corporation Xeon 5600 Series QPI Physical 0
+             +-02.2  Intel Corporation Xeon 5600 Series Mirror Port Link 0
+             +-02.3  Intel Corporation Xeon 5600 Series Mirror Port Link 1
+             +-02.4  Intel Corporation Xeon 5600 Series QPI Link 1
+             +-02.5  Intel Corporation Xeon 5600 Series QPI Physical 1
+             +-03.0  Intel Corporation Xeon 5600 Series Integrated Memory Controller Registers
+             +-03.1  Intel Corporation Xeon 5600 Series Integrated Memory Controller Target Address Decoder
+             +-03.2  Intel Corporation Xeon 5600 Series Integrated Memory Controller RAS Registers
+             +-03.4  Intel Corporation Xeon 5600 Series Integrated Memory Controller Test Registers
+             +-04.0  Intel Corporation Xeon 5600 Series Integrated Memory Controller Channel 0 Control
+             +-04.1  Intel Corporation Xeon 5600 Series Integrated Memory Controller Channel 0 Address
+             +-04.2  Intel Corporation Xeon 5600 Series Integrated Memory Controller Channel 0 Rank
+             +-04.3  Intel Corporation Xeon 5600 Series Integrated Memory Controller Channel 0 Thermal Control
+             +-05.0  Intel Corporation Xeon 5600 Series Integrated Memory Controller Channel 1 Control
+             +-05.1  Intel Corporation Xeon 5600 Series Integrated Memory Controller Channel 1 Address
+             +-05.2  Intel Corporation Xeon 5600 Series Integrated Memory Controller Channel 1 Rank
+             +-05.3  Intel Corporation Xeon 5600 Series Integrated Memory Controller Channel 1 Thermal Control
+             +-06.0  Intel Corporation Xeon 5600 Series Integrated Memory Controller Channel 2 Control
+             +-06.1  Intel Corporation Xeon 5600 Series Integrated Memory Controller Channel 2 Address
+             +-06.2  Intel Corporation Xeon 5600 Series Integrated Memory Controller Channel 2 Rank
+             \-06.3  Intel Corporation Xeon 5600 Series Integrated Memory Controller Channel 2 Thermal Control

@@ -1,0 +1,68 @@
+00018000-00097fff : System RAM
+00098000-00099fff : ACPI Non-volatile Storage
+0009a000-0009afff : System RAM
+0009b000-0009dfff : ACPI Non-volatile Storage
+0009e000-0009ffff : RAM buffer
+000c0000-000cefff : Video ROM
+000d3800-000d3fff : Adapter ROM
+000f0000-000fffff : System ROM
+00100000-db369fff : System RAM
+  c7200000-c87fffff : Kernel code
+  c8800000-c9601fff : Kernel rodata
+  c9800000-c9c571ff : Kernel data
+  ca165000-ca5fffff : Kernel bss
+db36a000-db569fff : Reserved
+db56a000-db668fff : System RAM
+db669000-db66dfff : ACPI Non-volatile Storage
+db66e000-db6edfff : ACPI Tables
+db6ee000-dbb13fff : System RAM
+dbb14000-dbb43fff : RAM buffer
+dbb44000-dbb58fff : System RAM
+dbb59000-dbdf8fff : RAM buffer
+dbdf9000-dbe4bfff : ACPI Non-volatile Storage
+dbe4c000-dbe4cfff : RAM buffer
+dbe4d000-dbffffff : Reserved
+dc000000-dc0fffff : PCI Bus 0000:04
+  dc000000-dc03ffff : 0000:04:00.0
+  dc040000-dc043fff : 0000:04:00.1
+    dc040000-dc043fff : ICH HD audio
+dfc00000-dfcfffff : PCI Bus 0000:24
+dfd00000-dfdfffff : PCI Bus 0000:23
+dfe00000-dfefffff : PCI Bus 0000:22
+dfffe000-dfffefff : dmar0
+f7900000-f79fffff : PCI Bus 0000:07
+  f79fb000-f79fb7ff : 0000:07:0a.0
+  f79fc000-f79fffff : 0000:07:0a.0
+f7a00000-f7afffff : PCI Bus 0000:06
+  f7ae0000-f7aeffff : 0000:06:00.0
+    f7ae0000-f7aeffff : tg3
+  f7af0000-f7afffff : 0000:06:00.0
+    f7af0000-f7afffff : tg3
+f7b00000-f7bfffff : PCI Bus 0000:01
+  f7b00000-f7bfffff : PCI Bus 0000:02
+    f7bf0000-f7bfffff : 0000:02:00.0
+f7e00000-f7efffff : PCI Bus 0000:03
+f7ffa000-f7ffa3ff : 0000:00:1a.7
+f7ffb000-f7ffb0ff : 0000:00:1f.3
+f7ffc000-f7ffffff : 0000:00:1b.0
+  f7ffc000-f7ffffff : ICH HD audio
+f8000000-fcffffff : Reserved
+  f8000000-fbffffff : PCI ECAM 0000 [bus 00-3f]
+fe000000-fed00fff : Reserved
+  fec00000-fec003ff : IOAPIC 0
+  fec80000-fec803ff : IOAPIC 1
+  fec88000-fec883ff : IOAPIC 2
+  fed00000-fed003ff : HPET 0
+    fed00000-fed003ff : PNP0103:00
+fed40000-fed44fff : 00:04 TPM
+fedab410-fedab414 : iTCO_wdt.1.auto
+fedc0000-fedc0fff : dmar1
+fee00000-feefffff : Reserved
+ff970000-ff9707ff : 0000:00:1f.2
+  ff970000-ff9707ff : ahci
+ff980000-ff9803ff : 0000:00:1d.7
+ffb00000-ffffffff : Reserved
+100000000-2a3ffffff : System RAM
+300000000-47fffffff : PCI Bus 0000:04
+  300000000-3ffffffff : 0000:04:00.0
+  400000000-4001fffff : 0000:04:00.0

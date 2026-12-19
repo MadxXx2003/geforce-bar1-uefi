@@ -1,0 +1,54 @@
+0000-001f : dma1
+0020-0021 : pic1
+0040-0043 : timer0
+0050-0053 : timer1
+0060-0060 : keyboard
+0061-0061 : PNP0800:00
+0064-0064 : keyboard
+0070-007f : rtc0
+0080-008f : dma page reg
+00a0-00a1 : pic2
+00c0-00df : dma2
+00f0-00ff : PNP0C04:00
+  00f0-00ff : fpu
+0378-037a : parport0
+037b-037f : parport0
+03f8-03ff : serial
+0778-077a : parport0
+0800-087f : 0000:00:1f.0
+  0800-0803 : ACPI PM1a_EVT_BLK
+  0804-0805 : ACPI PM1a_CNT_BLK
+  0808-080b : ACPI PM_TMR
+  0820-082f : ACPI GPE0_BLK
+  0830-0833 : iTCO_wdt.1.auto
+  0850-0850 : ACPI PM2_CNT_BLK
+  0860-087f : iTCO_wdt.1.auto
+0880-08bf : gpio_ich.2.auto
+  0880-08bf : 0000:00:1f.0
+    0880-08af : gpio_ich
+    08b0-08bf : gpio_ich
+0c00-0c7f : pnp 00:00
+0cf8-0cff : PCI conf1
+1c00-1c1f : 0000:00:1a.2
+1e00-1e07 : 0000:00:1f.2
+  1e00-1e07 : ahci
+1e10-1e13 : 0000:00:1f.2
+  1e10-1e13 : ahci
+1e20-1e27 : 0000:00:1f.2
+  1e20-1e27 : ahci
+1e30-1e33 : 0000:00:1f.2
+  1e30-1e33 : ahci
+1ec0-1edf : 0000:00:1f.2
+  1ec0-1edf : ahci
+1f00-1f1f : 0000:00:1a.1
+1f20-1f3f : 0000:00:1a.0
+1f40-1f5f : 0000:00:1d.2
+1f60-1f7f : 0000:00:1d.1
+1f80-1f9f : 0000:00:1d.0
+c000-cfff : PCI Bus 0000:01
+  c000-cfff : PCI Bus 0000:02
+    ccf8-ccff : 0000:02:00.0
+d000-dfff : PCI Bus 0000:04
+  dc00-dcff : 0000:04:00.0
+ece0-ecff : 0000:00:1f.3
+  ece0-ecff : i801_smbus
