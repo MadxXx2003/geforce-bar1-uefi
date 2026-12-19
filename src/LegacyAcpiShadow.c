@@ -153,7 +153,7 @@ STATIC EFI_STATUS ValidatePrivateAcpiChain(
     Table = (CONST UINT8 *)(UINTN)Address;
     if (EFI_ERROR(ValidateAnyAcpiTable(Table, &TableLength)))
       return EFI_COMPROMISED_DATA;
-    Bar1LogPrint(L"ACPI VERIFY: XSDT[%u] sig=%c%c%c%c @ %016lx len=%u checksum=valid.\\n",
+    Bar1LogPrint(L"ACPI VERIFY: XSDT[%u] sig=%c%c%c%c @ %016lx len=%u checksum=valid.\n",
                  (UINT32)Index, Table[0], Table[1], Table[2], Table[3], Address, TableLength);
     if (CompareMem(Table, "FACP", 4) == 0) {
       Fadt = Table;
@@ -223,7 +223,7 @@ STATIC EFI_STATUS ValidatePrivateAcpiChain(
       if (Address != DsdtAddress) return EFI_COMPROMISED_DATA;
     }
   }
-  Bar1LogPrint(L"ACPI VERIFY: FADT=%016lx DSDT=%016lx; direct DSDT entries XSDT=%u RSDT=%u.\\n",
+  Bar1LogPrint(L"ACPI VERIFY: FADT=%016lx DSDT=%016lx; direct DSDT entries XSDT=%u RSDT=%u.\n",
                FadtAddress, DsdtAddress, (UINT32)XsdtDsdtCount, (UINT32)RsdtDsdtCount);
   return EFI_SUCCESS;
 }
