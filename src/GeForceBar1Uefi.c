@@ -59,14 +59,14 @@ STATIC EFI_STATUS ProtectLegacyAcpiDiscoveryMemory(VOID) {
   Status = gBS->LocateProtocol(&gEfiMemoryAttributeProtocolGuid, NULL,
                                (VOID **)&MemoryAttribute);
   if (EFI_ERROR(Status) || MemoryAttribute == NULL) {
-    Bar1LogPrint(L"LEGACY ACPI PROTECT: Memory Attribute Protocol unavailable: %r\\n", Status);
+    Bar1LogPrint(L"LEGACY ACPI PROTECT: Memory Attribute Protocol unavailable: %r\n", Status);
     return EFI_UNSUPPORTED;
   }
 
   // ACPI specifies that the RSDP may be in the first 1 KiB of the EBDA.
   EbdaSegment = *(volatile UINT16 *)(UINTN)0x40E;
   if (EbdaSegment < 0x8000 || EbdaSegment >= 0xA000) {
-    Bar1LogPrint(L"LEGACY ACPI PROTECT: invalid EBDA segment 0x%04x; refusing guessed address.\\n",
+    Bar1LogPrint(L"LEGACY ACPI PROTECT: invalid EBDA segment 0x%04x; refusing guessed address.\n",
                  EbdaSegment);
     return EFI_COMPROMISED_DATA;
   }
@@ -75,36 +75,36 @@ STATIC EFI_STATUS ProtectLegacyAcpiDiscoveryMemory(VOID) {
   Status = MemoryAttribute->SetMemoryAttributes(MemoryAttribute, EbdaPage,
                                                  EbdaBytes, EFI_MEMORY_RP);
   if (EFI_ERROR(Status)) {
-    Bar1LogPrint(L"LEGACY ACPI PROTECT: EBDA page %016lx RP failed: %r\\n",
+    Bar1LogPrint(L"LEGACY ACPI PROTECT: EBDA page %016lx RP failed: %r\n",
                  EbdaPage, Status);
     return Status;
   }
   Status = MemoryAttribute->GetMemoryAttributes(MemoryAttribute, EbdaPage,
                                                  EbdaBytes, &Attributes);
   if (EFI_ERROR(Status) || (Attributes & EFI_MEMORY_RP) == 0) {
-    Bar1LogPrint(L"LEGACY ACPI PROTECT: EBDA RP verification failed: %r attrs=%016lx\\n",
+    Bar1LogPrint(L"LEGACY ACPI PROTECT: EBDA RP verification failed: %r attrs=%016lx\n",
                  Status, Attributes);
     return EFI_SECURITY_VIOLATION;
   }
-  Bar1LogPrint(L"LEGACY ACPI PROTECT: EBDA RSDP scan page %016lx is read-protected.\\n",
+  Bar1LogPrint(L"LEGACY ACPI PROTECT: EBDA RSDP scan page %016lx is read-protected.\n",
                EbdaPage);
 
   Attributes = 0;
   Status = MemoryAttribute->SetMemoryAttributes(MemoryAttribute, LegacyBase,
                                                  LegacyBytes, EFI_MEMORY_RP);
   if (EFI_ERROR(Status)) {
-    Bar1LogPrint(L"LEGACY ACPI PROTECT: E0000-FFFFF RP failed: %r\\n", Status);
+    Bar1LogPrint(L"LEGACY ACPI PROTECT: E0000-FFFFF RP failed: %r\n", Status);
     return Status;
   }
   Status = MemoryAttribute->GetMemoryAttributes(MemoryAttribute, LegacyBase,
                                                  LegacyBytes, &Attributes);
   if (EFI_ERROR(Status) || (Attributes & EFI_MEMORY_RP) == 0) {
-    Bar1LogPrint(L"LEGACY ACPI PROTECT: E0000-FFFFF RP verification failed: %r attrs=%016lx\\n",
+    Bar1LogPrint(L"LEGACY ACPI PROTECT: E0000-FFFFF RP verification failed: %r attrs=%016lx\n",
                  Status, Attributes);
     return EFI_SECURITY_VIOLATION;
   }
-  Bar1LogPrint(L"LEGACY ACPI PROTECT: E0000-FFFFF is read-protected in current EFI page tables.\\n");
-  Bar1LogPrint(L"WARNING: Windows may replace EFI page tables; this is not a persistent physical-memory firewall.\\n");
+  Bar1LogPrint(L"LEGACY ACPI PROTECT: E0000-FFFFF is read-protected in current EFI page tables.\n");
+  Bar1LogPrint(L"WARNING: Windows may replace EFI page tables; this is not a persistent physical-memory firewall.\n");
   return EFI_SUCCESS;
 }
 
@@ -145,7 +145,7 @@ STATIC EFI_STATUS LaunchWindowsBootManager(IN EFI_HANDLE ImageHandle) {
   Bar1LogEvent(L"WINDOWS: Windows Boot Manager image loaded");
   Status = ProtectLegacyAcpiDiscoveryMemory();
   if (EFI_ERROR(Status)) {
-    Bar1LogPrint(L"ERROR: legacy ACPI discovery memory could not be made read-protected; suppressing Windows launch.\\n");
+    Bar1LogPrint(L"ERROR: legacy ACPI discovery memory could not be made read-protected; suppressing Windows launch.\n");
     gBS->UnloadImage(WindowsImage);
     return Status;
   }
