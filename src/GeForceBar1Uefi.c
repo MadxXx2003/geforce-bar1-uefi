@@ -39,8 +39,6 @@ STATIC EFI_STATUS LaunchAcpiOverride(IN EFI_HANDLE ImageHandle) {
   return Status;
 }
 
-
-
 STATIC EFI_STATUS LaunchWindowsBootManager(IN EFI_HANDLE ImageHandle) {
   EFI_STATUS Status, LoadStatus;
   EFI_HANDLE *Handles = NULL;
@@ -94,13 +92,13 @@ EFI_STATUS EFIAPI UefiMain(IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *Syste
   (VOID)SystemTable;
   Status = Bar1LogInitialize(ImageHandle);
   if (EFI_ERROR(Status)) Print(L"WARNING: log initialization failed: %r\n", Status);
-  else Bar1LogEvent(L"T7500 ACPI-only handoff launcher started; RX 570 PCI transaction disabled");
-  Print(L"T7500 ACPI handoff launcher (RX 570 PCI transaction DISABLED)\n");
-  Print(L"The GPU PCI BAR/ReBAR transaction is intentionally skipped to preserve GOP video.\n");
-  Print(L"ACPI installation, legacy ACPI shadowing, and Windows handoff remain enabled.\n");
-  Bar1LogEvent(L"PCI transaction intentionally skipped; preserving current GOP configuration");
+  else Bar1LogEvent(L"T7500 ACPI handoff launcher started; RX 570 PCI transaction ENABLED");
+  Print(L"T7500 ACPI handoff launcher (RX 570 PCI transaction ENABLED)\n");
+  Print(L"Installing the Root Port 3 ACPI override before the RX 570 PCI transaction.\n");
+  Bar1LogEvent(L"ACPI override and Root Port 3 RX 570 transaction are enabled");
   Bar1LogEvent(L"Closing parent log before ACPI child starts");
   Bar1LogClose();
+
   AcpiStatus = LaunchAcpiOverride(ImageHandle);
   Status = Bar1LogInitialize(ImageHandle);
   if (EFI_ERROR(Status)) {
@@ -108,11 +106,22 @@ EFI_STATUS EFIAPI UefiMain(IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *Syste
   }
   if (EFI_ERROR(AcpiStatus)) {
     Bar1LogPrint(L"ACPI handoff stage failed: %r\n", AcpiStatus);
-    Bar1LogStatus(L"ACPI handoff failed; Windows boot suppressed", AcpiStatus);
+    Bar1LogStatus(L"ACPI handoff failed; PCI transaction and Windows boot suppressed", AcpiStatus);
     Bar1LogClose();
     return AcpiStatus;
   }
-  Bar1LogEvent(L"ACPI handoff verified; starting Windows Boot Manager directly");
+
+  Bar1LogEvent(L"ACPI handoff succeeded; enabling Root Port 3 RX 570 Linux-map transaction");
+  Bar1LogEvent(L"Disabling GOP console output before BAR0 relocation; diagnostics remain file-logged");
+  Bar1LogDisableConsole();
+  Status = RunAmdLinuxMapTransaction(ImageHandle);
+  if (EFI_ERROR(Status)) {
+    Bar1LogStatus(L"RX 570 PCI transaction failed; Windows boot suppressed", Status);
+    Bar1LogClose();
+    return Status;
+  }
+  Bar1LogEvent(L"RX 570 PCI transaction passed read-back verification; proceeding to Windows");
+
   Status = LaunchWindowsBootManager(ImageHandle);
   Bar1LogStatus(L"Windows Boot Manager StartImage returned", Status);
   Bar1LogClose();
