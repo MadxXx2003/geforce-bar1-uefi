@@ -3100,13 +3100,11 @@ DefinitionBlock ("", "DSDT", 1, "DELL", "dt_ex", 0x00001000)
                     Return (Local0)
                 }
             }
-        }
-
             /*
-             * Root bridge resources for the active Root Port 3 / RX 570 path.
-             * The 12-18 GiB prefetchable aperture matches the Linux-forced
-             * target map; PCI0 bus range is kept at 00-1F for the existing
-             * PCI0 root-port topology. Other PCI root (PCI7) is untouched.
+             * Root bridge resources for active Root Port 3 / RX 570.
+             * Bus 00-1F and the legacy windows preserve the PCI0 topology;
+             * the 12-18 GiB prefetchable aperture matches the Linux target map.
+             * PCI7 (the separate root bridge) remains untouched.
              */
             Method (_CRS, 0, NotSerialized)
             {
@@ -3114,21 +3112,16 @@ DefinitionBlock ("", "DSDT", 1, "DELL", "dt_ex", 0x00001000)
                 {
                     WordBusNumber (ResourceProducer, MinFixed, MaxFixed, PosDecode,
                         0x0000, 0x0000, 0x001F, 0x0000, 0x0020)
-
                     WordIO (ResourceProducer, MinFixed, MaxFixed, PosDecode, EntireRange,
                         0x0000, 0x0D00, 0x0EFF, 0x0000, 0x0200)
-
                     WordIO (ResourceProducer, MinFixed, MaxFixed, PosDecode, EntireRange,
                         0x0000, 0xD000, 0xDFFF, 0x0000, 0x1000)
-
                     DWordMemory (ResourceProducer, PosDecode, MinFixed, MaxFixed,
                         NonCacheable, ReadWrite,
                         0x00000000, 0xDC000000, 0xDC0FFFFF, 0x00000000, 0x00100000)
-
                     DWordMemory (ResourceProducer, PosDecode, MinFixed, MaxFixed,
                         NonCacheable, ReadWrite,
                         0x00000000, 0xE0000000, 0xF7FFFFFF, 0x00000000, 0x18000000)
-
                     QWordMemory (ResourceProducer, PosDecode, MinFixed, MaxFixed,
                         Prefetchable, ReadWrite,
                         0x0000000000000000,
@@ -3138,6 +3131,8 @@ DefinitionBlock ("", "DSDT", 1, "DELL", "dt_ex", 0x00001000)
                         0x0000000180000000)
                 })
             }
+
+        }
 
         Device (PCI7)
         {
