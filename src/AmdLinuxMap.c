@@ -317,6 +317,20 @@ RunAmdLinuxMapTransaction(IN EFI_HANDLE ImageHandle)
     goto Done;
   }
 
+  // Emit the complete pre-write snapshot before evaluating the strict baseline.
+  // This makes a safe abort actionable: the next run identifies the exact
+  // register that differs, without relaxing the baseline guard or writing PCI config.
+  Bar1LogPrint(L"BASELINE SNAPSHOT (read-only): ReBAR cap offset=%03x cap=%08x control=%08x\\n",
+               RebarOff - 4, RebarCap, Old.RebarControl);
+  Bar1LogPrint(L"  GPU BAR0=%08x:%08x BAR2=%08x:%08x BAR4=%08x BAR5=%08x\\n",
+               Old.Bar0Hi, Old.Bar0Lo, Old.Bar2Hi, Old.Bar2Lo, Old.Bar4, Old.Bar5);
+  Bar1LogPrint(L"  AUDIO BAR0=%08x\\n", Old.AudioBar0);
+  Bar1LogPrint(L"  RP7 I/O=%08x I/O-upper=%08x MEM=%08x PREF=%08x PREF-base-hi=%08x PREF-limit-hi=%08x\\n",
+               Old.IoWindow, Old.IoUpper, Old.MemWindow, Old.PrefWindow,
+               Old.PrefBaseHi, Old.PrefLimitHi);
+  Bar1LogPrint(L"  COMMAND GPU=%04x AUDIO=%04x RP7=%04x BUSES=%08x\\n",
+               Old.GpuCommand, Old.AudioCommand, Old.BridgeCommand, Buses);
+
   // The source state must match the captured T7500 baseline. BAR4 is already
   // at DC00; BAR5 and audio are the two non-prefetchable BARs being relocated.
   if (Old.Bar0Lo != 0xE000000CU || Old.Bar0Hi != 0 ||
