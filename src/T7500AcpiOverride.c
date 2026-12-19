@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-/** Install the embedded Root Port 3 DSDT, then destructively wipe original ACPI data. **/
+/** Install the embedded Root Port 3 DSDT, preserve unmodified tables, and retire superseded copies. **/
 #include <Uefi.h>
 #include <Guid/Acpi.h>
 #include <Library/UefiLib.h>
@@ -62,9 +62,9 @@ STATIC BOOLEAN ChecksumValid(CONST VOID *Buffer, UINTN Length) {
   for (I = 0; I < Length; ++I) Sum = (UINT8)(Sum + P[I]);
   return Sum == 0;
 }
-// Destructive isolation mode: the private roots advertise only our cloned
-// FADT, whose DSDT pointers lead to our embedded DSDT. Every original table
-// other than the FADT is omitted, including APIC/MCFG/HPET/SSDT/PSDT.
+// The private roots preserve every original table except the FADT, which is
+// replaced by a clone pointing to the embedded DSDT. Unmodified APIC, MCFG,
+// HPET, SSDT, PSDT, and other firmware tables remain advertised and untouched.
 typedef struct {
   EFI_PHYSICAL_ADDRESS Address;
   UINTN Length;
@@ -96,8 +96,8 @@ STATIC UINTN ZeroOriginalAcpiRanges(T7500_OLD_RANGE *Ranges, UINTN Count) {
   return Wiped;
 }
 
-STATIC BOOLEAN IsFirmwareAmlTable(CONST T7500_ACPI_HEADER *Table) {
-  return Table->Signature != ACPI_SIG_FADT;
+STATIC BOOLEAN IsFadtTable(CONST T7500_ACPI_HEADER *Table) {
+  return Table->Signature == ACPI_SIG_FADT;
 }
 
 STATIC T7500_RSDP *FindRsdp(VOID) {
@@ -135,8 +135,6 @@ STATIC EFI_STATUS InstallPrivateRoot(VOID) {
   UINT64 OldDsdtAddress = 0;
   T7500_OLD_RANGE OldRanges[ACPI_MAX_ZERO_RANGES];
   UINTN OldRangeCount = 0, OldRangesWiped = 0;
-  UINT32 OldFacs32 = 0;
-  UINT64 OldFacs64 = 0;
   UINT32 Dsdt32;
   UINT64 Dsdt64;
 
@@ -196,11 +194,7 @@ STATIC EFI_STATUS InstallPrivateRoot(VOID) {
           (UINT32)RsdtFadtCount);
     return EFI_COMPROMISED_DATA;
   }
-  for (I = 0; I < RsdtCount; ++I) {
-    T7500_ACPI_HEADER *Table = (T7500_ACPI_HEADER *)(UINTN)OldRsdtEntries[I];
-    if (IsFirmwareAmlTable(Table)) ++DroppedAmlRsdt;
-    else ++NewRsdtCount;
-  }
+  NewRsdtCount = RsdtCount;
 
   EntryCount = (OldXsdt->Length - sizeof(T7500_ACPI_HEADER)) / sizeof(UINT64);
   if (EntryCount == 0 || EntryCount > ACPI_MAX_TABLES) return EFI_COMPROMISED_DATA;
@@ -221,11 +215,7 @@ STATIC EFI_STATUS InstallPrivateRoot(VOID) {
     Bar1LogPrint(L"ERROR: expected exactly one FADT in XSDT; found %u.\n", (UINT32)FadtCount);
     return EFI_COMPROMISED_DATA;
   }
-  for (I = 0; I < EntryCount; ++I) {
-    T7500_ACPI_HEADER *Table = (T7500_ACPI_HEADER *)(UINTN)OldEntries[I];
-    if (IsFirmwareAmlTable(Table)) ++DroppedAmlXsdt;
-    else ++NewEntryCount;
-  }
+  NewEntryCount = EntryCount;
   if (NewEntryCount == 0 || NewRsdtCount == 0) return EFI_COMPROMISED_DATA;
   OldFadt = (T7500_ACPI_HEADER *)(UINTN)OldEntries[FadtIndex];
   FadtLength = OldFadt->Length;
@@ -278,8 +268,7 @@ STATIC EFI_STATUS InstallPrivateRoot(VOID) {
     UINTN Out = 0;
     for (I = 0; I < EntryCount; ++I) {
       T7500_ACPI_HEADER *Table = (T7500_ACPI_HEADER *)(UINTN)OldEntries[I];
-      if (IsFirmwareAmlTable(Table)) continue;
-      NewEntries[Out++] = (Table->Signature == ACPI_SIG_FADT)
+      NewEntries[Out++] = IsFadtTable(Table)
                             ? (UINT64)(UINTN)NewFadt : OldEntries[I];
     }
     if (Out != NewEntryCount) return EFI_COMPROMISED_DATA;
@@ -293,8 +282,7 @@ STATIC EFI_STATUS InstallPrivateRoot(VOID) {
     UINTN Out = 0;
     for (I = 0; I < RsdtCount; ++I) {
       T7500_ACPI_HEADER *Table = (T7500_ACPI_HEADER *)(UINTN)OldRsdtEntries[I];
-      if (IsFirmwareAmlTable(Table)) continue;
-      NewRsdtEntries[Out++] = (Table->Signature == ACPI_SIG_FADT)
+      NewRsdtEntries[Out++] = IsFadtTable(Table)
                                 ? (UINT32)(UINTN)NewFadt : OldRsdtEntries[I];
     }
     if (Out != NewRsdtCount) return EFI_COMPROMISED_DATA;
@@ -303,11 +291,8 @@ STATIC EFI_STATUS InstallPrivateRoot(VOID) {
 
   Dsdt32 = (UINT32)(UINTN)NewDsdt;
   Dsdt64 = (UINT64)(UINTN)NewDsdt;
-  // Deliberately sever the cloned FADT's references to the original FACS.
-  Dsdt32 = 0;
-  Dsdt64 = 0;
-  CopyMem((UINT8 *)NewFadt + FADT_FIRMWARE_CTRL_OFFSET, &Dsdt32, sizeof(Dsdt32));
-  CopyMem((UINT8 *)NewFadt + FADT_X_FIRMWARE_CTRL_OFFSET, &Dsdt64, sizeof(Dsdt64));
+  // Preserve the original FACS pointers: FACS is not modified or wiped.
+  // Only the DSDT pointers are redirected to the replacement DSDT.
   Dsdt32 = (UINT32)(UINTN)NewDsdt;
   Dsdt64 = (UINT64)(UINTN)NewDsdt;
   CopyMem((UINT8 *)NewFadt + FADT_DSDT_OFFSET, &Dsdt32, sizeof(Dsdt32));
@@ -343,9 +328,9 @@ STATIC EFI_STATUS InstallPrivateRoot(VOID) {
         NewFadt, (UINT32)FadtLength);
   Bar1LogPrint(L"Private XSDT=%p entries=%u; RSDT=%p entries=%u.\n",
         NewXsdt, (UINT32)NewEntryCount, NewRsdt, (UINT32)NewRsdtCount);
-  Bar1LogPrint(L"DESTRUCTIVE ACPI ROOT: removed %u XSDT and %u RSDT original non-FADT tables.\n",
-        (UINT32)DroppedAmlXsdt, (UINT32)DroppedAmlRsdt);
-  Bar1LogPrint(L"Original firmware tables remain in memory but are not reachable through our private roots; cloned FADT FACS pointers are zero.\n");
+  Bar1LogPrint(L"ACPI ROOT: preserved all %u XSDT and %u RSDT entries; replaced only the FADT.\n",
+        (UINT32)EntryCount, (UINT32)RsdtCount);
+  Bar1LogPrint(L"Unmodified firmware tables remain advertised; cloned FADT retains original FACS pointers.\n");
 
   Status = gBS->InstallConfigurationTable(&gEfiAcpi20TableGuid, NewRsdp);
   if (EFI_ERROR(Status)) {
@@ -415,12 +400,11 @@ STATIC EFI_STATUS InstallPrivateRoot(VOID) {
     AdvertisedEntries = (UINT64 *)((UINT8 *)AdvertisedXsdt + sizeof(T7500_ACPI_HEADER));
     for (J = 0; J < (AdvertisedXsdt->Length - sizeof(T7500_ACPI_HEADER)) / sizeof(UINT64); ++J) {
       T7500_ACPI_HEADER *Table = (T7500_ACPI_HEADER *)(UINTN)AdvertisedEntries[J];
-      if (Table == NULL || Table->Length < sizeof(T7500_ACPI_HEADER) ||
-          IsFirmwareAmlTable(Table)) {
-        Bar1LogPrint(L"FAIL: XSDT exposes invalid or forbidden non-FADT original table at index %u.\n", (UINT32)J);
+      if (Table == NULL || Table->Length < sizeof(T7500_ACPI_HEADER)) {
+        Bar1LogPrint(L"FAIL: XSDT exposes an invalid table at index %u.\n", (UINT32)J);
         return EFI_COMPROMISED_DATA;
       }
-      if (Table->Signature == ACPI_SIG_FADT) {
+      if (IsFadtTable(Table)) {
         ++XsdtFadtCount;
         if (Table == NewFadt) XsdtHasPrivateFadt = TRUE;
       }
@@ -428,12 +412,11 @@ STATIC EFI_STATUS InstallPrivateRoot(VOID) {
     AdvertisedRsdtEntries = (UINT32 *)((UINT8 *)AdvertisedRsdt + sizeof(T7500_ACPI_HEADER));
     for (J = 0; J < (AdvertisedRsdt->Length - sizeof(T7500_ACPI_HEADER)) / sizeof(UINT32); ++J) {
       T7500_ACPI_HEADER *Table = (T7500_ACPI_HEADER *)(UINTN)AdvertisedRsdtEntries[J];
-      if (Table == NULL || Table->Length < sizeof(T7500_ACPI_HEADER) ||
-          IsFirmwareAmlTable(Table)) {
-        Bar1LogPrint(L"FAIL: RSDT exposes invalid or forbidden firmware AML table at index %u.\n", (UINT32)J);
+      if (Table == NULL || Table->Length < sizeof(T7500_ACPI_HEADER)) {
+        Bar1LogPrint(L"FAIL: RSDT exposes an invalid table at index %u.\n", (UINT32)J);
         return EFI_COMPROMISED_DATA;
       }
-      if (Table->Signature == ACPI_SIG_FADT) {
+      if (IsFadtTable(Table)) {
         ++RsdtFadtCount;
         if (Table == NewFadt) RsdtHasPrivateFadt = TRUE;
       }
@@ -455,26 +438,14 @@ STATIC EFI_STATUS InstallPrivateRoot(VOID) {
       return EFI_COMPROMISED_DATA;
     }
     Bar1LogPrint(L"VERIFY: ACPI20 and ACPI10 GUIDs both point to private RSDP=%p.\n", NewRsdp);
-    Bar1LogPrint(L"VERIFY: private XSDT/RSDT each contain only the cloned FADT; no original ACPI table is advertised.\n");
+    Bar1LogPrint(L"VERIFY: private XSDT/RSDT preserve every original entry and substitute only the cloned FADT.\n");
     Bar1LogPrint(L"VERIFY: cloned FADT DSDT and X_DSDT both point to embedded DSDT=%p.\n", NewDsdt);
   }
 
-  // Collect every original object while the original roots and FADT are
-  // still readable. Duplicate addresses across XSDT/RSDT are collapsed.
-  for (I = 0; I < EntryCount; ++I) {
-    T7500_ACPI_HEADER *Table = (T7500_ACPI_HEADER *)(UINTN)OldEntries[I];
-    if (Table != NULL && Table->Length >= sizeof(T7500_ACPI_HEADER) &&
-        Table->Length <= ACPI_MAX_ZERO_LENGTH) {
-      AddOldRange(OldRanges, &OldRangeCount, OldEntries[I], Table->Length);
-    }
-  }
-  for (I = 0; I < RsdtCount; ++I) {
-    T7500_ACPI_HEADER *Table = (T7500_ACPI_HEADER *)(UINTN)OldRsdtEntries[I];
-    if (Table != NULL && Table->Length >= sizeof(T7500_ACPI_HEADER) &&
-        Table->Length <= ACPI_MAX_ZERO_LENGTH) {
-      AddOldRange(OldRanges, &OldRangeCount, OldRsdtEntries[I], Table->Length);
-    }
-  }
+  // Retire only superseded objects. All other original tables remain
+  // advertised through the private roots and must remain intact.
+  AddOldRange(OldRanges, &OldRangeCount,
+              (EFI_PHYSICAL_ADDRESS)(UINTN)OldFadt, OldFadt->Length);
   {
     T7500_ACPI_HEADER *OldDsdt = (T7500_ACPI_HEADER *)(UINTN)OldDsdtAddress;
     if (OldDsdt->Signature == ACPI_SIG_DSDT &&
@@ -486,29 +457,19 @@ STATIC EFI_STATUS InstallPrivateRoot(VOID) {
     }
   }
 
-  CopyMem(&OldFacs32, (UINT8 *)OldFadt + FADT_FIRMWARE_CTRL_OFFSET, sizeof(OldFacs32));
-  CopyMem(&OldFacs64, (UINT8 *)OldFadt + FADT_X_FIRMWARE_CTRL_OFFSET, sizeof(OldFacs64));
-  {
-    EFI_PHYSICAL_ADDRESS FacsAddress = (OldFacs64 != 0) ? OldFacs64 : OldFacs32;
-    if (FacsAddress != 0) {
-      UINT32 FacsLength = *(UINT32 *)(UINTN)(FacsAddress + sizeof(UINT32));
-      if (*(UINT32 *)(UINTN)FacsAddress == SIGNATURE_32('F','A','C','S') &&
-          FacsLength >= 64 && FacsLength <= ACPI_MAX_ZERO_LENGTH) {
-        AddOldRange(OldRanges, &OldRangeCount, FacsAddress, FacsLength);
-      } else {
-        Bar1LogPrint(L"WARNING: original FACS at %016lx has invalid signature/length; not zeroed.\n", FacsAddress);
-      }
-    }
-  }
+  // FACS is deliberately preserved: the cloned FADT still references it.
   AddOldRange(OldRanges, &OldRangeCount, (EFI_PHYSICAL_ADDRESS)(UINTN)OldXsdt, OldXsdt->Length);
   AddOldRange(OldRanges, &OldRangeCount, (EFI_PHYSICAL_ADDRESS)(UINTN)OldRsdt, OldRsdt->Length);
   AddOldRange(OldRanges, &OldRangeCount, (EFI_PHYSICAL_ADDRESS)(UINTN)OldRsdp, OldRsdp->Length);
 
-  // Table payloads are wiped before the roots, and the original RSDP last.
+  // Only the superseded FADT/DSDT and old root structures are retired.
+  // Unmodified tables and FACS are preserved because the new roots/FADT
+  // continue to reference them.
   OldRangesWiped = ZeroOriginalAcpiRanges(OldRanges, OldRangeCount);
-  Bar1LogPrint(L"DESTRUCTIVE ACPI WIPE: zeroed %u original ACPI ranges (tables, FACS if valid, roots, RSDP); replacement tables preserved.\n",
+  Bar1LogPrint(L"SELECTIVE ACPI WIPE: zeroed %u superseded ranges (old FADT, DSDT, RSDT, XSDT, RSDP).\n",
                (UINT32)OldRangesWiped);
-  Bar1LogPrint(L"PASS: private Root Port 3 DSDT installed and original ACPI structures zeroed.\n");
+  Bar1LogPrint(L"PRESERVED: unmodified ACPI tables and original FACS remain intact.\n");
+  Bar1LogPrint(L"PASS: private Root Port 3 DSDT installed; only superseded ACPI structures zeroed.\n");
   return EFI_SUCCESS;
 }
 
