@@ -57,6 +57,11 @@ jobs:
           mkdir -p build
           iasl -p build/dsdt-rootport3-pci0-crs-candidate acpi/dsdt-rootport3-pci0-crs-candidate.dsl
           test -s build/dsdt-rootport3-pci0-crs-candidate.aml
+          iasl -d -p build/dsdt-rootport3-pci0-crs-verify build/dsdt-rootport3-pci0-crs-candidate.aml
+          grep -q '0x0000000300000000' build/dsdt-rootport3-pci0-crs-verify.dsl
+          grep -q '0x000000047FFFFFFF' build/dsdt-rootport3-pci0-crs-verify.dsl
+          grep -q 'Device (PCI0)' build/dsdt-rootport3-pci0-crs-verify.dsl
+          grep -q 'Method (_CRS' build/dsdt-rootport3-pci0-crs-verify.dsl
           xxd -i -n gT7500DsdtAml build/dsdt-rootport3-pci0-crs-candidate.aml > edk2/GeForceBar1Uefi/src/T7500DsdtAml.h
           grep -q 'gT7500DsdtAml_len' edk2/GeForceBar1Uefi/src/T7500DsdtAml.h
           echo "Embedded DSDT AML bytes: $(stat -c%s build/dsdt-rootport3-pci0-crs-candidate.aml)"
