@@ -64,7 +64,10 @@ jobs:
           mkdir -p build
           ./acpica-src/generate/unix/bin/iasl -p build/dsdt-rootport3-pci0-crs-candidate acpi/dsdt-rootport3-pci0-crs-candidate.dsl
           test -s build/dsdt-rootport3-pci0-crs-candidate.aml
-          ./acpica-src/generate/unix/bin/iasl -d -p build/dsdt-rootport3-pci0-crs-verify build/dsdt-rootport3-pci0-crs-candidate.aml
+          # Keep AML Buffer objects as Buffer declarations. Without -db, iasl may
+          # reinterpret a resource-template byte buffer as ResourceTemplate(),
+          # so the byte-level validator below cannot locate or audit MEMP.
+          ./acpica-src/generate/unix/bin/iasl -d -db -p build/dsdt-rootport3-pci0-crs-verify build/dsdt-rootport3-pci0-crs-candidate.aml
           # Validate the actual resource-template bytes in ACPICA's disassembly.
           # ACPICA prints Buffer contents as byte arrays, not as 64-bit integer literals.
           python3 - <<'PY'
