@@ -1,0 +1,392 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+/** @file
+  T7500 Linux-map emulation for the RX 570 and Root Port 7.
+
+  This is intentionally limited to 00:07.0, 04:00.0 and 04:00.1.
+  It reproduces the observed Linux resource map; it is not a global PCI
+  enumerator and does not modify ACPI tables or unrelated bridges.
+**/
+#include <Uefi.h>
+#include <Protocol/PciIo.h>
+#include <Library/UefiBootServicesTableLib.h>
+#include <Library/MemoryAllocationLib.h>
+#include <Library/UefiLib.h>
+#include "Bar1Log.h"
+
+#define CFG_ID                 0x00
+#define CFG_COMMAND            0x04
+#define CFG_BAR0               0x10
+#define CFG_BUS_NUMBERS        0x18
+#define CFG_IO_WINDOW          0x1C
+#define CFG_MEM_WINDOW         0x20
+#define CFG_PREF_WINDOW        0x24
+#define CFG_PREF_BASE_UPPER    0x28
+#define CFG_PREF_LIMIT_UPPER   0x2C
+#define CFG_IO_UPPER           0x30
+#define REBAR_EXT_CAP_ID       0x0015
+#define REBAR_SIZE_SHIFT       8
+#define REBAR_SIZE_MASK        0x1F
+#define REBAR_BAR_MASK         0x07
+#define REBAR_SIZE_4G          12
+#define PCI_COMMAND_MEMORY     0x0002
+
+#define GPU_BAR0_BASE          0x0000000300000000ULL
+#define GPU_BAR0_SIZE          0x0000000100000000ULL
+#define GPU_BAR2_BASE          0x0000000400000000ULL
+#define GPU_BAR2_SIZE          0x0000000000200000ULL
+#define GPU_BAR4_IO            0x0000DC01U
+#define GPU_BAR5_BASE          0x00000000DC000000ULL
+#define GPU_BAR5_SIZE          0x0000000000040000ULL
+#define AUDIO_BAR0_BASE        0x00000000DC040000ULL
+#define AUDIO_BAR0_SIZE        0x0000000000004000ULL
+
+#define BRIDGE_IO_WINDOW       0x0000D0D0U
+#define BRIDGE_IO_UPPER        0x00000000U
+#define BRIDGE_MEM_WINDOW      0xDC00DC00U
+#define BRIDGE_PREF_WINDOW     0x7FF10001U
+#define BRIDGE_PREF_BASE_HI    0x00000003U
+#define BRIDGE_PREF_LIMIT_HI   0x00000004U
+#define BRIDGE_BUSES           0x00040400U
+
+typedef struct {
+  EFI_HANDLE Handle;
+  EFI_PCI_IO_PROTOCOL *Io;
+  UINTN Bus, Device, Function;
+} MAP_PCI;
+
+typedef struct {
+  UINT16 GpuCommand, AudioCommand;
+  UINT32 Bar0Lo, Bar0Hi, Bar2Lo, Bar2Hi, Bar4, Bar5;
+  UINT32 AudioBar0;
+  UINT32 RebarControl;
+  UINT32 IoWindow, IoUpper, MemWindow;
+  UINT32 PrefWindow, PrefBaseHi, PrefLimitHi;
+} MAP_SNAPSHOT;
+
+STATIC EFI_STATUS
+MapRead32(EFI_PCI_IO_PROTOCOL *Io, UINTN Off, UINT32 *V)
+{
+  if (Io == NULL || V == NULL) return EFI_INVALID_PARAMETER;
+  return Io->Pci.Read(Io, EfiPciIoWidthUint32, Off, 1, V);
+}
+
+STATIC EFI_STATUS
+MapWrite32(EFI_PCI_IO_PROTOCOL *Io, UINTN Off, UINT32 V)
+{
+  EFI_STATUS S;
+  Bar1LogPciWrite((UINT32)Off, V, 32, TRUE, EFI_SUCCESS);
+  S = Io->Pci.Write(Io, EfiPciIoWidthUint32, Off, 1, &V);
+  Bar1LogPciWrite((UINT32)Off, V, 32, FALSE, S);
+  return S;
+}
+
+STATIC EFI_STATUS
+MapRead16(EFI_PCI_IO_PROTOCOL *Io, UINTN Off, UINT16 *V)
+{
+  if (Io == NULL || V == NULL) return EFI_INVALID_PARAMETER;
+  return Io->Pci.Read(Io, EfiPciIoWidthUint16, Off, 1, V);
+}
+
+STATIC EFI_STATUS
+MapWrite16(EFI_PCI_IO_PROTOCOL *Io, UINTN Off, UINT16 V)
+{
+  EFI_STATUS S;
+  Bar1LogPciWrite((UINT32)Off, V, 16, TRUE, EFI_SUCCESS);
+  S = Io->Pci.Write(Io, EfiPciIoWidthUint16, Off, 1, &V);
+  Bar1LogPciWrite((UINT32)Off, V, 16, FALSE, S);
+  return S;
+}
+
+STATIC EFI_STATUS
+MapFindFunction(EFI_HANDLE Image, UINTN Bus, UINTN Dev, UINTN Fun, MAP_PCI *Out)
+{
+  EFI_STATUS S;
+  EFI_HANDLE *Hs = NULL;
+  UINTN N = 0, I, Seg, B, D, F;
+  EFI_PCI_IO_PROTOCOL *Io = NULL;
+  if (Out == NULL) return EFI_INVALID_PARAMETER;
+  ZeroMem(Out, sizeof(*Out));
+  S = gBS->LocateHandleBuffer(ByProtocol, &gEfiPciIoProtocolGuid, NULL, &N, &Hs);
+  if (EFI_ERROR(S)) return S;
+  for (I = 0; I < N; ++I) {
+    Io = NULL;
+    S = gBS->OpenProtocol(Hs[I], &gEfiPciIoProtocolGuid, (VOID **)&Io,
+                         Image, NULL, EFI_OPEN_PROTOCOL_GET_PROTOCOL);
+    if (EFI_ERROR(S) || Io == NULL) continue;
+    S = Io->GetLocation(Io, &Seg, &B, &D, &F);
+    if (!EFI_ERROR(S) && Seg == 0 && B == Bus && D == Dev && F == Fun) {
+      Out->Handle = Hs[I]; Out->Io = Io;
+      Out->Bus = B; Out->Device = D; Out->Function = F;
+      FreePool(Hs);
+      return EFI_SUCCESS;
+    }
+    gBS->CloseProtocol(Hs[I], &gEfiPciIoProtocolGuid, Image, NULL);
+  }
+  FreePool(Hs);
+  return EFI_NOT_FOUND;
+}
+
+STATIC VOID
+MapCloseFunction(EFI_HANDLE Image, MAP_PCI *P)
+{
+  if (P != NULL && P->Handle != NULL) {
+    gBS->CloseProtocol(P->Handle, &gEfiPciIoProtocolGuid, Image, NULL);
+    P->Handle = NULL; P->Io = NULL;
+  }
+}
+
+STATIC EFI_STATUS
+MapCheckId(MAP_PCI *P, UINT16 Vendor, UINT16 Device)
+{
+  UINT32 Id;
+  EFI_STATUS S = MapRead32(P->Io, CFG_ID, &Id);
+  if (EFI_ERROR(S)) return S;
+  return ((UINT16)Id == Vendor && (UINT16)(Id >> 16) == Device)
+           ? EFI_SUCCESS : EFI_UNSUPPORTED;
+}
+
+STATIC EFI_STATUS
+MapFindRebar(MAP_PCI *Gpu, UINTN *ControlOffset, UINT32 *Capability, UINT32 *Control)
+{
+  UINTN Off = 0x100, Guard = 0, Entries, I;
+  UINT32 H, Cap, Ctrl;
+  while (Off >= 0x100 && Off <= 0xFFC && Guard++ < 256) {
+    if (EFI_ERROR(MapRead32(Gpu->Io, Off, &H)) || H == 0 || H == 0xFFFFFFFF) break;
+    if ((H & 0xFFFF) == REBAR_EXT_CAP_ID) {
+      if (EFI_ERROR(MapRead32(Gpu->Io, Off + 4, &Cap)) ||
+          EFI_ERROR(MapRead32(Gpu->Io, Off + 8, &Ctrl))) return EFI_DEVICE_ERROR;
+      Entries = ((Ctrl >> 5) & 7) + 1;
+      if (Entries > 6) return EFI_COMPROMISED_DATA;
+      for (I = 0; I < Entries; ++I) {
+        if (EFI_ERROR(MapRead32(Gpu->Io, Off + 4 + I * 8, &Cap)) ||
+            EFI_ERROR(MapRead32(Gpu->Io, Off + 8 + I * 8, &Ctrl))) return EFI_DEVICE_ERROR;
+        if ((Ctrl & REBAR_BAR_MASK) == 0) {
+          *ControlOffset = Off + 8 + I * 8;
+          *Capability = Cap; *Control = Ctrl;
+          return EFI_SUCCESS;
+        }
+      }
+      return EFI_NOT_FOUND;
+    }
+    Off = (H >> 20) & 0xFFF;
+    if (Off == 0 || (Off & 3) != 0) break;
+  }
+  return EFI_NOT_FOUND;
+}
+
+STATIC EFI_STATUS
+MapSnapshot(MAP_PCI *Gpu, MAP_PCI *Audio, MAP_PCI *Bridge,
+            UINTN RebarOff, MAP_SNAPSHOT *S)
+{
+  EFI_STATUS St;
+  if (EFI_ERROR(MapRead16(Gpu->Io, CFG_COMMAND, &S->GpuCommand)) ||
+      EFI_ERROR(MapRead16(Audio->Io, CFG_COMMAND, &S->AudioCommand)) ||
+      EFI_ERROR(MapRead32(Gpu->Io, 0x10, &S->Bar0Lo)) ||
+      EFI_ERROR(MapRead32(Gpu->Io, 0x14, &S->Bar0Hi)) ||
+      EFI_ERROR(MapRead32(Gpu->Io, 0x18, &S->Bar2Lo)) ||
+      EFI_ERROR(MapRead32(Gpu->Io, 0x1C, &S->Bar2Hi)) ||
+      EFI_ERROR(MapRead32(Gpu->Io, 0x20, &S->Bar4)) ||
+      EFI_ERROR(MapRead32(Gpu->Io, 0x24, &S->Bar5)) ||
+      EFI_ERROR(MapRead32(Audio->Io, 0x10, &S->AudioBar0)) ||
+      EFI_ERROR(MapRead32(Gpu->Io, RebarOff, &S->RebarControl)) ||
+      EFI_ERROR(MapRead32(Bridge->Io, CFG_IO_WINDOW, &S->IoWindow)) ||
+      EFI_ERROR(MapRead32(Bridge->Io, CFG_IO_UPPER, &S->IoUpper)) ||
+      EFI_ERROR(MapRead32(Bridge->Io, CFG_MEM_WINDOW, &S->MemWindow)) ||
+      EFI_ERROR(MapRead32(Bridge->Io, CFG_PREF_WINDOW, &S->PrefWindow)) ||
+      EFI_ERROR(MapRead32(Bridge->Io, CFG_PREF_BASE_UPPER, &S->PrefBaseHi)) ||
+      EFI_ERROR(MapRead32(Bridge->Io, CFG_PREF_LIMIT_UPPER, &S->PrefLimitHi))) {
+    St = EFI_DEVICE_ERROR;
+    return St;
+  }
+  return EFI_SUCCESS;
+}
+
+STATIC EFI_STATUS
+MapVerify(MAP_PCI *Gpu, MAP_PCI *Audio, MAP_PCI *Bridge,
+          UINTN RebarOff, UINT32 ExpectedRebar)
+{
+  EFI_STATUS S;
+  UINT32 V, Buses;
+#define CHECK32(I,O,M,E,L) do { \
+  S = MapRead32((I),(O),&V); \
+  Bar1LogPrint(L"MAP VERIFY %-24s got=%08x expected=%08x mask=%08x %s\\n", \
+    (L),(V),(E),(M),(!EFI_ERROR(S) && ((V)&(M))==((E)&(M)))?L"PASS":L"FAIL"); \
+  if (EFI_ERROR(S) || ((V)&(M))!=((E)&(M))) return EFI_DEVICE_ERROR; \
+} while (0)
+  CHECK32(Gpu->Io, RebarOff, 0x00001F00U, ExpectedRebar, L"ReBAR BAR0 selector");
+  CHECK32(Gpu->Io, 0x10, 0xFFFFFFF0U, 0x00000000U, L"GPU BAR0 low");
+  CHECK32(Gpu->Io, 0x14, 0xFFFFFFFFU, 0x00000003U, L"GPU BAR0 high");
+  CHECK32(Gpu->Io, 0x18, 0xFFFFFFF0U, 0x00000000U, L"GPU BAR2 low");
+  CHECK32(Gpu->Io, 0x1C, 0xFFFFFFFFU, 0x00000004U, L"GPU BAR2 high");
+  CHECK32(Gpu->Io, 0x20, 0xFFFFFFFCU, GPU_BAR4_IO, L"GPU BAR4 I/O");
+  CHECK32(Gpu->Io, 0x24, 0xFFFFFFF0U, (UINT32)GPU_BAR5_BASE, L"GPU BAR5 MMIO");
+  CHECK32(Audio->Io, 0x10, 0xFFFFFFF0U, (UINT32)AUDIO_BAR0_BASE, L"Audio BAR0 MMIO");
+  CHECK32(Bridge->Io, CFG_IO_WINDOW, 0x0000FFFFU, BRIDGE_IO_WINDOW, L"Bridge I/O window");
+  CHECK32(Bridge->Io, CFG_IO_UPPER, 0xFFFFFFFFU, BRIDGE_IO_UPPER, L"Bridge I/O upper");
+  CHECK32(Bridge->Io, CFG_MEM_WINDOW, 0xFFFFFFFFU, BRIDGE_MEM_WINDOW, L"Bridge memory window");
+  CHECK32(Bridge->Io, CFG_PREF_WINDOW, 0xFFF1FFF1U, BRIDGE_PREF_WINDOW, L"Bridge prefetch window");
+  CHECK32(Bridge->Io, CFG_PREF_BASE_UPPER, 0xFFFFFFFFU, BRIDGE_PREF_BASE_HI, L"Bridge pref base upper");
+  CHECK32(Bridge->Io, CFG_PREF_LIMIT_UPPER, 0xFFFFFFFFU, BRIDGE_PREF_LIMIT_HI, L"Bridge pref limit upper");
+  S = MapRead32(Bridge->Io, CFG_BUS_NUMBERS, &Buses);
+  if (EFI_ERROR(S) || (Buses & 0x00FFFFFFU) != BRIDGE_BUSES) return EFI_DEVICE_ERROR;
+  Bar1LogPrint(L"MAP VERIFY Root Port 7 bus numbers got=%08x expected=%08x %s\\n",
+               Buses, BRIDGE_BUSES, L"PASS");
+#undef CHECK32
+  return EFI_SUCCESS;
+}
+
+STATIC EFI_STATUS
+MapRollback(MAP_PCI *Gpu, MAP_PCI *Audio, MAP_PCI *Bridge,
+            UINTN RebarOff, MAP_SNAPSHOT *S)
+{
+  EFI_STATUS R = EFI_SUCCESS;
+#define TRY(X) do { if (EFI_ERROR(X)) R = EFI_DEVICE_ERROR; } while (0)
+  TRY(MapWrite16(Gpu->Io, CFG_COMMAND, (UINT16)(S->GpuCommand & ~PCI_COMMAND_MEMORY)));
+  TRY(MapWrite16(Audio->Io, CFG_COMMAND, (UINT16)(S->AudioCommand & ~PCI_COMMAND_MEMORY)));
+  TRY(MapWrite32(Gpu->Io, RebarOff, S->RebarControl));
+  TRY(MapWrite32(Gpu->Io, 0x14, S->Bar0Hi)); TRY(MapWrite32(Gpu->Io, 0x10, S->Bar0Lo));
+  TRY(MapWrite32(Gpu->Io, 0x1C, S->Bar2Hi)); TRY(MapWrite32(Gpu->Io, 0x18, S->Bar2Lo));
+  TRY(MapWrite32(Gpu->Io, 0x20, S->Bar4)); TRY(MapWrite32(Gpu->Io, 0x24, S->Bar5));
+  TRY(MapWrite32(Audio->Io, 0x10, S->AudioBar0));
+  TRY(MapWrite32(Bridge->Io, CFG_IO_UPPER, S->IoUpper));
+  TRY(MapWrite32(Bridge->Io, CFG_IO_WINDOW, S->IoWindow));
+  TRY(MapWrite32(Bridge->Io, CFG_MEM_WINDOW, S->MemWindow));
+  TRY(MapWrite32(Bridge->Io, CFG_PREF_BASE_UPPER, S->PrefBaseHi));
+  TRY(MapWrite32(Bridge->Io, CFG_PREF_LIMIT_UPPER, S->PrefLimitHi));
+  TRY(MapWrite32(Bridge->Io, CFG_PREF_WINDOW, S->PrefWindow));
+  TRY(MapWrite16(Audio->Io, CFG_COMMAND, S->AudioCommand));
+  TRY(MapWrite16(Gpu->Io, CFG_COMMAND, S->GpuCommand));
+#undef TRY
+  return R;
+}
+
+EFI_STATUS EFIAPI
+RunAmdLinuxMapTransaction(IN EFI_HANDLE ImageHandle)
+{
+  EFI_STATUS Status, Rollback;
+  MAP_PCI Gpu, Audio, Bridge;
+  MAP_SNAPSHOT Old;
+  UINTN RebarOff;
+  UINT32 RebarCap, RebarCtrl, NewCtrl, Buses;
+  BOOLEAN Changed = FALSE, AlreadyTarget = FALSE;
+
+  ZeroMem(&Gpu, sizeof(Gpu)); ZeroMem(&Audio, sizeof(Audio));
+  ZeroMem(&Bridge, sizeof(Bridge)); ZeroMem(&Old, sizeof(Old));
+  Bar1LogPrint(L"\\n=== T7500 LINUX PCI RESOURCE MAP EMULATION ===\\n");
+  Bar1LogPrint(L"Scope: 00:07.0 -> 04:00.0 RX 570 + 04:00.1 HDMI audio only\\n");
+
+  Status = MapFindFunction(ImageHandle, 0, 7, 0, &Bridge); if (EFI_ERROR(Status)) goto Done;
+  Status = MapFindFunction(ImageHandle, 4, 0, 0, &Gpu); if (EFI_ERROR(Status)) goto Done;
+  Status = MapFindFunction(ImageHandle, 4, 0, 1, &Audio); if (EFI_ERROR(Status)) goto Done;
+  if (EFI_ERROR(MapCheckId(&Bridge, 0x8086, 0x340E)) ||
+      EFI_ERROR(MapCheckId(&Gpu, 0x1002, 0x67DF)) ||
+      EFI_ERROR(MapCheckId(&Audio, 0x1002, 0xAAF0))) {
+    Status = EFI_UNSUPPORTED; goto Done;
+  }
+  Status = MapRead32(Bridge.Io, CFG_BUS_NUMBERS, &Buses);
+  if (EFI_ERROR(Status) || (Buses & 0x00FFFFFFU) != BRIDGE_BUSES) {
+    Status = EFI_UNSUPPORTED; goto Done;
+  }
+  Status = MapFindRebar(&Gpu, &RebarOff, &RebarCap, &RebarCtrl);
+  if (EFI_ERROR(Status)) goto Done;
+  if (((RebarCap >> 4) & (1U << REBAR_SIZE_4G)) == 0 ||
+      (RebarCtrl & REBAR_BAR_MASK) != 0) {
+    Status = EFI_UNSUPPORTED; goto Done;
+  }
+
+  Status = MapSnapshot(&Gpu, &Audio, &Bridge, RebarOff, &Old);
+  if (EFI_ERROR(Status)) goto Done;
+  AlreadyTarget =
+    ((Old.RebarControl >> REBAR_SIZE_SHIFT) & REBAR_SIZE_MASK) == REBAR_SIZE_4G &&
+    Old.Bar0Lo == 0x0000000CU && Old.Bar0Hi == 3 &&
+    Old.Bar2Lo == 0x0000000CU && Old.Bar2Hi == 4 &&
+    Old.Bar4 == GPU_BAR4_IO && Old.Bar5 == (UINT32)GPU_BAR5_BASE &&
+    Old.AudioBar0 == (UINT32)AUDIO_BAR0_BASE &&
+    Old.IoWindow == BRIDGE_IO_WINDOW && Old.IoUpper == BRIDGE_IO_UPPER &&
+    Old.MemWindow == BRIDGE_MEM_WINDOW && Old.PrefWindow == BRIDGE_PREF_WINDOW &&
+    Old.PrefBaseHi == BRIDGE_PREF_BASE_HI && Old.PrefLimitHi == BRIDGE_PREF_LIMIT_HI;
+  if (AlreadyTarget) {
+    Status = MapVerify(&Gpu, &Audio, &Bridge, RebarOff, Old.RebarControl);
+    Bar1LogPrint(L"Target Linux resource map already present; no writes required.\\n");
+    goto Done;
+  }
+
+  // The source state must match the captured T7500 baseline. BAR4 is already
+  // at DC00; BAR5 and audio are the two non-prefetchable BARs being relocated.
+  if (Old.Bar0Lo != 0xE000000CU || Old.Bar0Hi != 0 ||
+      Old.Bar2Lo != 0xF000000CU || Old.Bar2Hi != 0 ||
+      Old.Bar4 != GPU_BAR4_IO ||
+      ((Old.RebarControl >> REBAR_SIZE_SHIFT) & REBAR_SIZE_MASK) != 8 ||
+      Old.PrefWindow != 0xF011E001U ||
+      Old.PrefBaseHi != 0 || Old.PrefLimitHi != 0 ||
+      Old.Bar5 != 0xF7CC0000U || Old.AudioBar0 != 0xF7CBC000U) {
+    Bar1LogPrint(L"ABORT: current endpoint BAR/ReBAR or prefetch state differs from captured baseline. No writes made.\\n");
+    Status = EFI_COMPROMISED_DATA; goto Done;
+  }
+  Bar1LogPrint(L"Baseline validated. Existing bridge I/O/non-prefetch windows captured for rollback.\\n");
+  Bar1LogPrint(L"Target: I/O D000-DFFF; NP DC000000-DC0FFFFF; PREF 300000000-47FFFFFFF.\\n");
+  Bar1LogPrint(L"Target BARs: GPU BAR0 4GiB@300000000 BAR2 2MiB@400000000 BAR4 DC00 BAR5 DC000000; audio BAR0 DC040000.\\n");
+
+  // Disable memory decoding on both endpoint functions before moving any BAR.
+  Status = MapWrite16(Gpu.Io, CFG_COMMAND, (UINT16)(Old.GpuCommand & ~PCI_COMMAND_MEMORY));
+  if (EFI_ERROR(Status)) goto Done;
+  Status = MapWrite16(Audio.Io, CFG_COMMAND, (UINT16)(Old.AudioCommand & ~PCI_COMMAND_MEMORY));
+  if (EFI_ERROR(Status)) goto Rollback;
+  Changed = TRUE;
+
+  // ReBAR selector 12 is 4 GiB. Preserve all other control bits.
+  NewCtrl = (Old.RebarControl & ~(REBAR_SIZE_MASK << REBAR_SIZE_SHIFT)) |
+            (REBAR_SIZE_4G << REBAR_SIZE_SHIFT);
+  Status = MapWrite32(Gpu.Io, RebarOff, NewCtrl); if (EFI_ERROR(Status)) goto Rollback;
+
+  // Move the two 64-bit prefetchable BARs, preserving their attribute nibble.
+  Status = MapWrite32(Gpu.Io, 0x14, 3); if (EFI_ERROR(Status)) goto Rollback;
+  Status = MapWrite32(Gpu.Io, 0x10, 0x0000000C); if (EFI_ERROR(Status)) goto Rollback;
+  Status = MapWrite32(Gpu.Io, 0x1C, 4); if (EFI_ERROR(Status)) goto Rollback;
+  Status = MapWrite32(Gpu.Io, 0x18, 0x0000000C); if (EFI_ERROR(Status)) goto Rollback;
+
+  // Move the non-prefetchable endpoint apertures into the 1-MiB NP window.
+  Status = MapWrite32(Gpu.Io, 0x24, (UINT32)GPU_BAR5_BASE); if (EFI_ERROR(Status)) goto Rollback;
+  Status = MapWrite32(Audio.Io, 0x10, (UINT32)AUDIO_BAR0_BASE); if (EFI_ERROR(Status)) goto Rollback;
+
+  // Program only Root Port 7. Keep I/O upper dwords explicit for auditability.
+  Status = MapWrite32(Bridge.Io, CFG_IO_UPPER, BRIDGE_IO_UPPER); if (EFI_ERROR(Status)) goto Rollback;
+  Status = MapWrite32(Bridge.Io, CFG_IO_WINDOW, BRIDGE_IO_WINDOW); if (EFI_ERROR(Status)) goto Rollback;
+  Status = MapWrite32(Bridge.Io, CFG_MEM_WINDOW, BRIDGE_MEM_WINDOW); if (EFI_ERROR(Status)) goto Rollback;
+  // For 0x300000000..0x47fffffff, low limit bits [31:20] are 0x7FF.
+  // Both base and limit type bits must indicate a 64-bit prefetch window.
+  Status = MapWrite32(Bridge.Io, CFG_PREF_BASE_UPPER, BRIDGE_PREF_BASE_HI); if (EFI_ERROR(Status)) goto Rollback;
+  Status = MapWrite32(Bridge.Io, CFG_PREF_LIMIT_UPPER, BRIDGE_PREF_LIMIT_HI); if (EFI_ERROR(Status)) goto Rollback;
+  Status = MapWrite32(Bridge.Io, CFG_PREF_WINDOW, BRIDGE_PREF_WINDOW); if (EFI_ERROR(Status)) goto Rollback;
+
+  Status = MapVerify(&Gpu, &Audio, &Bridge, RebarOff, NewCtrl);
+  if (EFI_ERROR(Status)) goto Rollback;
+
+  // Re-enable endpoint memory decoding only after every BAR and bridge window
+  // has passed read-back verification.
+  Status = MapWrite16(Audio.Io, CFG_COMMAND, Old.AudioCommand);
+  if (EFI_ERROR(Status)) goto Rollback;
+  Status = MapWrite16(Gpu.Io, CFG_COMMAND, Old.GpuCommand);
+  if (EFI_ERROR(Status)) goto Rollback;
+  Bar1LogPrint(L"PASS: Linux-equivalent Root Port 7 + RX 570 + HDMI audio map programmed and read back.\\n");
+  Bar1LogPrint(L"NOTE: ACPI _CRS and Clover root-bridge descriptors are not changed by this transaction.\\n");
+  Status = EFI_SUCCESS;
+  goto Done;
+
+Rollback:
+  Bar1LogPrint(L"TRANSACTION FAILED (%r); restoring captured endpoint BARs, bridge windows and command registers.\\n", Status);
+  if (Changed) {
+    Rollback = MapRollback(&Gpu, &Audio, &Bridge, RebarOff, &Old);
+    if (EFI_ERROR(Rollback)) {
+      Bar1LogPrint(L"ROLLBACK FAILED. Do not chainboot; power-cycle and inspect PCI state.\\n");
+      Status = EFI_ABORTED;
+    } else {
+      Bar1LogPrint(L"Rollback completed.\\n");
+    }
+  }
+Done:
+  MapCloseFunction(ImageHandle, &Audio);
+  MapCloseFunction(ImageHandle, &Gpu);
+  MapCloseFunction(ImageHandle, &Bridge);
+  return Status;
+}
