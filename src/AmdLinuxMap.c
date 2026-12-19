@@ -58,7 +58,7 @@ typedef struct {
 typedef struct {
   UINT16 GpuCommand, AudioCommand, BridgeCommand;
   UINT32 Bar0Lo, Bar0Hi, Bar2Lo, Bar2Hi, Bar4, Bar5;
-  UINT32 AudioBar0;
+  UINT32 AudioBar0, AudioBar0Hi;
   UINT32 RebarControl;
   UINT32 IoWindow, IoUpper, MemWindow;
   UINT32 PrefWindow, PrefBaseHi, PrefLimitHi;
@@ -190,6 +190,7 @@ MapSnapshot(MAP_PCI *Gpu, MAP_PCI *Audio, MAP_PCI *Bridge,
       EFI_ERROR(MapRead32(Gpu->Io, 0x20, &S->Bar4)) ||
       EFI_ERROR(MapRead32(Gpu->Io, 0x24, &S->Bar5)) ||
       EFI_ERROR(MapRead32(Audio->Io, 0x10, &S->AudioBar0)) ||
+      EFI_ERROR(MapRead32(Audio->Io, 0x14, &S->AudioBar0Hi)) ||
       EFI_ERROR(MapRead32(Gpu->Io, RebarOff, &S->RebarControl)) ||
       EFI_ERROR(MapRead32(Bridge->Io, CFG_IO_WINDOW, &S->IoWindow)) ||
       EFI_ERROR(MapRead32(Bridge->Io, CFG_IO_UPPER, &S->IoUpper)) ||
@@ -223,7 +224,8 @@ MapVerify(MAP_PCI *Gpu, MAP_PCI *Audio, MAP_PCI *Bridge,
   CHECK32(Gpu->Io, 0x1C, 0xFFFFFFFFU, 0x00000004U, L"GPU BAR2 high");
   CHECK32(Gpu->Io, 0x20, 0xFFFFFFFCU, GPU_BAR4_IO, L"GPU BAR4 I/O");
   CHECK32(Gpu->Io, 0x24, 0xFFFFFFF0U, (UINT32)GPU_BAR5_BASE, L"GPU BAR5 MMIO");
-  CHECK32(Audio->Io, 0x10, 0xFFFFFFF0U, (UINT32)AUDIO_BAR0_BASE, L"Audio BAR0 MMIO");
+  CHECK32(Audio->Io, 0x10, 0xFFFFFFFFU, (UINT32)AUDIO_BAR0_BASE | 0x4U, L"Audio BAR0 MMIO (64-bit type)");
+  CHECK32(Audio->Io, 0x14, 0xFFFFFFFFU, 0, L"Audio BAR1 upper dword");
   CHECK32(Bridge->Io, CFG_IO_WINDOW, 0x0000FFFFU, BRIDGE_IO_WINDOW, L"Bridge I/O window");
   CHECK32(Bridge->Io, CFG_IO_UPPER, 0xFFFFFFFFU, BRIDGE_IO_UPPER, L"Bridge I/O upper");
   CHECK32(Bridge->Io, CFG_MEM_WINDOW, 0xFFFFFFFFU, BRIDGE_MEM_WINDOW, L"Bridge memory window");
@@ -252,6 +254,7 @@ MapRollback(MAP_PCI *Gpu, MAP_PCI *Audio, MAP_PCI *Bridge,
   TRY(MapWrite32(Gpu->Io, 0x14, S->Bar0Hi)); TRY(MapWrite32(Gpu->Io, 0x10, S->Bar0Lo));
   TRY(MapWrite32(Gpu->Io, 0x1C, S->Bar2Hi)); TRY(MapWrite32(Gpu->Io, 0x18, S->Bar2Lo));
   TRY(MapWrite32(Gpu->Io, 0x20, S->Bar4)); TRY(MapWrite32(Gpu->Io, 0x24, S->Bar5));
+  TRY(MapWrite32(Audio->Io, 0x14, S->AudioBar0Hi));
   TRY(MapWrite32(Audio->Io, 0x10, S->AudioBar0));
   TRY(MapWrite32(Bridge->Io, CFG_IO_UPPER, S->IoUpper));
   TRY(MapWrite32(Bridge->Io, CFG_IO_WINDOW, S->IoWindow));
@@ -307,7 +310,7 @@ RunAmdLinuxMapTransaction(IN EFI_HANDLE ImageHandle)
     Old.Bar0Lo == 0x0000000CU && Old.Bar0Hi == 3 &&
     Old.Bar2Lo == 0x0000000CU && Old.Bar2Hi == 4 &&
     Old.Bar4 == GPU_BAR4_IO && Old.Bar5 == (UINT32)GPU_BAR5_BASE &&
-    Old.AudioBar0 == (UINT32)AUDIO_BAR0_BASE &&
+    Old.AudioBar0 == ((UINT32)AUDIO_BAR0_BASE | 0x4U) && Old.AudioBar0Hi == 0 &&
     Old.IoWindow == BRIDGE_IO_WINDOW && Old.IoUpper == BRIDGE_IO_UPPER &&
     Old.MemWindow == BRIDGE_MEM_WINDOW && Old.PrefWindow == BRIDGE_PREF_WINDOW &&
     Old.PrefBaseHi == BRIDGE_PREF_BASE_HI && Old.PrefLimitHi == BRIDGE_PREF_LIMIT_HI;
@@ -324,7 +327,7 @@ RunAmdLinuxMapTransaction(IN EFI_HANDLE ImageHandle)
                RebarOff - 4, RebarCap, Old.RebarControl);
   Bar1LogPrint(L"  GPU BAR0=%08x:%08x BAR2=%08x:%08x BAR4=%08x BAR5=%08x\\n",
                Old.Bar0Hi, Old.Bar0Lo, Old.Bar2Hi, Old.Bar2Lo, Old.Bar4, Old.Bar5);
-  Bar1LogPrint(L"  AUDIO BAR0=%08x\\n", Old.AudioBar0);
+  Bar1LogPrint(L"  AUDIO BAR0=%08x BAR1-high=%08x\\n", Old.AudioBar0, Old.AudioBar0Hi);
   Bar1LogPrint(L"  RP7 I/O=%08x I/O-upper=%08x MEM=%08x PREF=%08x PREF-base-hi=%08x PREF-limit-hi=%08x\\n",
                Old.IoWindow, Old.IoUpper, Old.MemWindow, Old.PrefWindow,
                Old.PrefBaseHi, Old.PrefLimitHi);
@@ -339,7 +342,7 @@ RunAmdLinuxMapTransaction(IN EFI_HANDLE ImageHandle)
       ((Old.RebarControl >> REBAR_SIZE_SHIFT) & REBAR_SIZE_MASK) != 8 ||
       Old.PrefWindow != 0xF011E001U ||
       Old.PrefBaseHi != 0 || Old.PrefLimitHi != 0 ||
-      Old.Bar5 != 0xF7CC0000U || Old.AudioBar0 != 0xF7CBC000U) {
+      Old.Bar5 != 0xF7CC0000U || Old.AudioBar0 != 0xF7CBC004U || Old.AudioBar0Hi != 0) {
     Bar1LogPrint(L"ABORT: current endpoint BAR/ReBAR or prefetch state differs from captured baseline. No writes made.\n");
     Status = EFI_COMPROMISED_DATA; goto Done;
   }
@@ -367,7 +370,10 @@ RunAmdLinuxMapTransaction(IN EFI_HANDLE ImageHandle)
 
   // Move the non-prefetchable endpoint apertures into the 1-MiB NP window.
   Status = MapWrite32(Gpu.Io, 0x24, (UINT32)GPU_BAR5_BASE); if (EFI_ERROR(Status)) goto Rollback;
-  Status = MapWrite32(Audio.Io, 0x10, (UINT32)AUDIO_BAR0_BASE); if (EFI_ERROR(Status)) goto Rollback;
+  // Audio BAR0 is a 64-bit non-prefetchable BAR (attribute nibble 0x4);
+  // BAR1 is its upper dword and must be programmed as part of the pair.
+  Status = MapWrite32(Audio.Io, 0x14, 0); if (EFI_ERROR(Status)) goto Rollback;
+  Status = MapWrite32(Audio.Io, 0x10, (UINT32)AUDIO_BAR0_BASE | 0x4U); if (EFI_ERROR(Status)) goto Rollback;
 
   // Program only Root Port 7. Keep I/O upper dwords explicit for auditability.
   Status = MapWrite32(Bridge.Io, CFG_IO_UPPER, BRIDGE_IO_UPPER); if (EFI_ERROR(Status)) goto Rollback;
