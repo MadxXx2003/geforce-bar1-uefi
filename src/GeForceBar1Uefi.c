@@ -140,7 +140,7 @@ STATIC EFI_STATUS ProtectLegacyAcpiDiscoveryMemory(VOID) {
   UINT64 EbdaScanLength;
   UINT16 EbdaSegment;
   UINTN EbdaCandidates = 0, BiosCandidates = 0;
-  BOOLEAN EbdaMapped = FALSE, BiosMapped = FALSE, BdaMapped = FALSE;
+  BOOLEAN EbdaMapped = FALSE, EbdaWritable = FALSE;\n  BOOLEAN BiosMapped = FALSE, BiosWritable = FALSE, BdaMapped = FALSE;
 
   Status = gBS->LocateProtocol(&gEfiMemoryAttributeProtocolGuid, NULL,
                                (VOID **)&MemoryAttribute);
@@ -159,7 +159,7 @@ STATIC EFI_STATUS ProtectLegacyAcpiDiscoveryMemory(VOID) {
     }
   }
 
-  Status = LegacyInspectIdentityRange(0, EFI_PAGE_SIZE, &BdaMapped);
+  Status = LegacyInspectIdentityRange(0, EFI_PAGE_SIZE, &BdaMapped, &BiosWritable);
   if (EFI_ERROR(Status) || !BdaMapped) {
     Bar1LogPrint(L"ERROR: BIOS Data Area page 0000000000000000 is not identity-mapped; cannot safely obtain EBDA segment (%r).\\n",
                  Status);
@@ -180,20 +180,20 @@ STATIC EFI_STATUS ProtectLegacyAcpiDiscoveryMemory(VOID) {
 
   // Never dereference a legacy physical address until the active page tables
   // confirm that its identity mapping is present.
-  Status = LegacyInspectIdentityRange(EbdaScanPage, EbdaScanLength, &EbdaMapped);
+  Status = LegacyInspectIdentityRange(EbdaScanPage, EbdaScanLength, &EbdaMapped, &EbdaWritable);
   if (EFI_ERROR(Status)) {
     Bar1LogPrint(L"ERROR: cannot safely inspect EBDA identity mapping: %r.\\n", Status);
     return Status;
   }
   if (EbdaMapped) {
-    EbdaCandidates = ScrubRsdpSignatures(EbdaBase, 1024, TRUE);
+    EbdaCandidates = ScrubRsdpSignatures(EbdaBase, 1024, EbdaWritable);
     Bar1LogPrint(L"LEGACY ACPI: EBDA scan found %u valid RSDP candidate(s); writable signatures invalidated.\\n",
                  (UINT32)EbdaCandidates);
   } else {
     Bar1LogEvent(L"LEGACY ACPI: EBDA search page already absent/unmapped; scan skipped");
   }
 
-  Status = LegacyInspectIdentityRange(LegacyBase, 0x20000, &BiosMapped);
+  Status = LegacyInspectIdentityRange(LegacyBase, 0x20000, &BiosMapped, &BiosWritable);
   if (EFI_ERROR(Status)) {
     Bar1LogPrint(L"ERROR: cannot safely inspect BIOS-window identity mapping: %r.\\n", Status);
     return Status;
