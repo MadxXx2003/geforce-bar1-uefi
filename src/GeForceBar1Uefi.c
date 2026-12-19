@@ -140,7 +140,7 @@ STATIC EFI_STATUS ProtectLegacyAcpiDiscoveryMemory(VOID) {
   UINT64 EbdaScanLength;
   UINT16 EbdaSegment;
   UINTN EbdaCandidates = 0, BiosCandidates = 0;
-  BOOLEAN EbdaMapped = FALSE, BiosMapped = FALSE;
+  BOOLEAN EbdaMapped = FALSE, BiosMapped = FALSE, BdaMapped = FALSE;
 
   Status = gBS->LocateProtocol(&gEfiMemoryAttributeProtocolGuid, NULL,
                                (VOID **)&MemoryAttribute);
@@ -157,6 +157,13 @@ STATIC EFI_STATUS ProtectLegacyAcpiDiscoveryMemory(VOID) {
       CpuArch = NULL;
       Bar1LogEvent(L"LEGACY ACPI PROTECT: no firmware memory-attribute interface; local page-table path only");
     }
+  }
+
+  Status = LegacyInspectIdentityRange(0, EFI_PAGE_SIZE, &BdaMapped);
+  if (EFI_ERROR(Status) || !BdaMapped) {
+    Bar1LogPrint(L"ERROR: BIOS Data Area page 0000000000000000 is not identity-mapped; cannot safely obtain EBDA segment (%r).\\n",
+                 Status);
+    return EFI_UNSUPPORTED;
   }
 
   EbdaSegment = *(volatile UINT16 *)(UINTN)0x40E;
