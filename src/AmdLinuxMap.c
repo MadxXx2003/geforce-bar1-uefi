@@ -282,9 +282,12 @@ RunAmdLinuxMapTransaction(IN EFI_HANDLE ImageHandle)
   UINTN RebarOff;
   UINT32 RebarCap, RebarCtrl, NewCtrl, Buses;
   BOOLEAN Changed = FALSE, AlreadyTarget = FALSE;
-  BOOLEAN GopDisconnected = FALSE;
-  AMD_GOP_DRIVER_CONTEXT GopContext;
-  EFI_STATUS GopStatus, VerifyGopStatus;
+  BOOLEAN GopCaptured = FALSE;
+  AMD_GOP_FRAMEBUFFER_CONTEXT GopContext;
+  EFI_STATUS GopStatus;
+  EFI_PHYSICAL_ADDRESS OldBar0Base;
+  UINT64 OldBar0Size;
+  UINT32 OldBar0Selector;
 
   ZeroMem(&Gpu, sizeof(Gpu)); ZeroMem(&Audio, sizeof(Audio));
   ZeroMem(&Bridge, sizeof(Bridge)); ZeroMem(&Old, sizeof(Old));
@@ -325,9 +328,14 @@ RunAmdLinuxMapTransaction(IN EFI_HANDLE ImageHandle)
   if (AlreadyTarget) {
     Status = MapVerify(&Gpu, &Audio, &Bridge, RebarOff, Old.RebarControl);
     if (EFI_ERROR(Status)) goto Done;
-    GopStatus = DisconnectAmdGopDriver(ImageHandle, Gpu.Handle, &GopContext);
-    if (!EFI_ERROR(GopStatus)) GopDisconnected = TRUE;
-    else if (GopStatus != EFI_NOT_FOUND) { Status = GopStatus; goto Done; }
+    GopStatus = VerifyAmdGopFramebuffer(
+                  ImageHandle, Gpu.Handle, GPU_BAR0_BASE, GPU_BAR0_SIZE);
+    if (GopStatus == EFI_NOT_FOUND) {
+      Bar1LogEvent(L"No RX 570 GOP instance is present; PCI map is already at target");
+    } else if (EFI_ERROR(GopStatus)) {
+      Status = GopStatus;
+      goto Done;
+    }
     Bar1LogPrint(L"Target Linux resource map already present; no PCI writes required.\n");
     goto Done;
   }
@@ -359,14 +367,24 @@ RunAmdLinuxMapTransaction(IN EFI_HANDLE ImageHandle)
     Bar1LogPrint(L"ABORT: unexpected BAR type, ReBAR selector, or disabled bridge forwarding. No writes made.\n");
     Status = EFI_COMPROMISED_DATA; goto Done;
   }
-  GopStatus = DisconnectAmdGopDriver(ImageHandle, Gpu.Handle, &GopContext);
+  OldBar0Selector = (Old.RebarControl >> REBAR_SIZE_SHIFT) & REBAR_SIZE_MASK;
+  if (OldBar0Selector > REBAR_SIZE_4G) {
+    Status = EFI_UNSUPPORTED;
+    goto Done;
+  }
+  OldBar0Base = ((UINT64)Old.Bar0Hi << 32) |
+                ((UINT64)Old.Bar0Lo & 0xFFFFFFF0ULL);
+  OldBar0Size = ((UINT64)1) << (20 + OldBar0Selector);
+  GopStatus = CaptureAmdGopFramebuffer(
+                ImageHandle, Gpu.Handle, OldBar0Base, OldBar0Size, &GopContext);
   if (!EFI_ERROR(GopStatus)) {
-    GopDisconnected = TRUE;
-    Bar1LogEvent(L"Clover RX 570 GOP disconnected before BAR0 relocation");
+    GopCaptured = TRUE;
+    Bar1LogEvent(L"RX 570 GOP framebuffer captured before BAR0 relocation");
   } else if (GopStatus == EFI_NOT_FOUND) {
-    Bar1LogEvent(L"No bound RX 570 GOP driver found; continuing without GOP rebind");
+    Bar1LogEvent(L"No RX 570 GOP instance is present; proceeding without framebuffer descriptor relocation");
   } else {
-    Bar1LogPrint(L"ABORT: could not safely disconnect RX 570 GOP driver: %r\n", GopStatus);
+    Bar1LogPrint(L"ABORT: RX 570 GOP exists but its framebuffer cannot be safely captured: %r\n",
+                 GopStatus);
     Status = GopStatus;
     goto Done;
   }
@@ -451,6 +469,16 @@ RunAmdLinuxMapTransaction(IN EFI_HANDLE ImageHandle)
       Status = EFI_DEVICE_ERROR; goto Rollback;
     }
   }
+  if (GopCaptured) {
+    GopStatus = RelocateAmdGopFramebuffer(
+                  &GopContext, GPU_BAR0_BASE, GPU_BAR0_SIZE);
+    Bar1LogStatus(L"RX 570 same-offset GOP framebuffer relocation", GopStatus);
+    if (EFI_ERROR(GopStatus)) {
+      Bar1LogPrint(L"ERROR: GOP framebuffer could not be relocated/tested in the new BAR0; rolling PCI map back and suppressing Windows handoff.\n");
+      Status = GopStatus;
+      goto Rollback;
+    }
+  }
   Bar1LogPrint(L"PASS: Linux-equivalent Root Port 3 + RX 570 + HDMI audio map programmed and read back.\n");
   Bar1LogPrint(L"NOTE: ACPI _CRS and Clover root-bridge descriptors are not changed by this transaction.\n");
   Status = EFI_SUCCESS;
@@ -465,26 +493,16 @@ Rollback:
       Status = EFI_ABORTED;
     } else {
       Bar1LogPrint(L"Rollback completed.\n");
+      if (GopCaptured) {
+        GopStatus = RestoreAmdGopFramebuffer(&GopContext);
+        Bar1LogStatus(L"Restore original GOP framebuffer descriptor after PCI rollback", GopStatus);
+        if (EFI_ERROR(GopStatus)) Status = EFI_ABORTED;
+      }
     }
   }
 Done:
-  if (GopDisconnected) {
-    GopStatus = ConnectAmdGopDriver(&GopContext);
-    Bar1LogStatus(L"RX 570 GOP driver reconnect", GopStatus);
-    VerifyGopStatus = VerifyAmdGopFramebuffer(
-                        ImageHandle,
-                        Gpu.Handle,
-                        GPU_BAR0_BASE,
-                        GPU_BAR0_SIZE
-                        );
-    Bar1LogStatus(L"RX 570 GOP framebuffer relocation verification", VerifyGopStatus);
-    if (EFI_ERROR(VerifyGopStatus) && !EFI_ERROR(Status)) {
-      Bar1LogPrint(L"ERROR: RX 570 GOP did not reallocate its framebuffer inside the new BAR0 aperture; Windows handoff suppressed.\n");
-      Status = VerifyGopStatus;
-    } else if (!EFI_ERROR(VerifyGopStatus)) {
-      Bar1LogEvent(L"RX 570 GOP framebuffer verified inside relocated 4-GiB BAR0");
-    }
-    ReleaseAmdGopDriverContext(&GopContext);
+  if (GopCaptured) {
+    ReleaseAmdGopFramebufferContext(&GopContext);
   }
   MapCloseFunction(ImageHandle, &Audio);
   MapCloseFunction(ImageHandle, &Gpu);
