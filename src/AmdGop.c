@@ -13,8 +13,6 @@
 
 #define AMD_GOP_VENDOR_ID  0x1002
 #define AMD_GOP_DEVICE_ID  0x67DF
-#define OLD_BAR0_BASE      0x00000000E0000000ULL
-#define OLD_BAR0_SIZE      0x0000000010000000ULL
 
 STATIC EFI_STATUS
 OpenAmdGop(
@@ -41,7 +39,6 @@ OpenAmdGop(
     EFI_DEVICE_PATH_PROTOCOL *Path, *Remaining;
     EFI_HANDLE PciHandle;
     EFI_PCI_IO_PROTOCOL *PciIo;
-    UINTN Segment, Bus, Device, Function;
     UINT32 Id;
     BOOLEAN Match;
 
@@ -62,8 +59,7 @@ OpenAmdGop(
                                    (VOID **)&PciIo, Agent, NULL,
                                    EFI_OPEN_PROTOCOL_GET_PROTOCOL);
         if (!EFI_ERROR(Status)) {
-          Status = PciIo->GetLocation(PciIo, &Segment, &Bus, &Device, &Function);
-          if (!EFI_ERROR(Status) && PciHandle == Controller) {
+          if (PciHandle == Controller) {
             Status = PciIo->Pci.Read(PciIo, EfiPciIoWidthUint32, 0, 1, &Id);
             if (!EFI_ERROR(Status) && (UINT16)Id == AMD_GOP_VENDOR_ID &&
                 (UINT16)(Id >> 16) == AMD_GOP_DEVICE_ID) Match = TRUE;
@@ -280,8 +276,8 @@ VerifyAmdGopFramebuffer(
   BOOLEAN InAperture;
 
   /*
-   * Diagnostic only: a framebuffer outside the relocated BAR must not reject
-   * the PCI transaction. Windows will provide the post-remap test.
+   * A successful driver rebind must publish a complete framebuffer range
+   * inside the relocated RX 570 BAR0 aperture before Windows handoff.
    */
   Handle = NULL;
   Gop = NULL;
