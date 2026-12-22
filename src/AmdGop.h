@@ -24,6 +24,7 @@ EFI_STATUS EFIAPI ConnectAmdGopDriver(
   );
 EFI_STATUS EFIAPI VerifyAmdGopFramebuffer(
   IN EFI_HANDLE AgentHandle,
+  IN EFI_HANDLE Controller,
   IN EFI_PHYSICAL_ADDRESS ExpectedApertureBase,
   IN UINT64 ExpectedApertureSize
   );
