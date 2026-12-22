@@ -12,6 +12,7 @@
 #include <Protocol/DevicePath.h>
 #include <Library/UefiBootServicesTableLib.h>
 #include <Library/MemoryAllocationLib.h>
+#include <Library/BaseMemoryLib.h>
 #include "AmdGop.h"
 #include "Bar1Log.h"
 
@@ -207,6 +208,7 @@ RelocateAmdGopFramebuffer(
   }
 
   Gop = Context->Gop;
+  if (Gop->Blt == NULL) return EFI_UNSUPPORTED;
   if (Gop->Mode == NULL || Gop->Mode->Info == NULL ||
       Gop->Mode->FrameBufferBase != Context->OriginalFrameBufferBase ||
       Gop->Mode->FrameBufferSize != Context->FrameBufferSize) {
