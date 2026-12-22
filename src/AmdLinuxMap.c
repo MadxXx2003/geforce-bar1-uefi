@@ -13,6 +13,7 @@
 #include <Library/MemoryAllocationLib.h>
 #include <Library/UefiLib.h>
 #include "Bar1Log.h"
+#include "AmdGop.h"
 
 #define CFG_ID                 0x00
 #define CFG_COMMAND            0x04
@@ -281,9 +282,13 @@ RunAmdLinuxMapTransaction(IN EFI_HANDLE ImageHandle)
   UINTN RebarOff;
   UINT32 RebarCap, RebarCtrl, NewCtrl, Buses;
   BOOLEAN Changed = FALSE, AlreadyTarget = FALSE;
+  BOOLEAN GopDisconnected = FALSE;
+  AMD_GOP_DRIVER_CONTEXT GopContext;
+  EFI_STATUS GopStatus, VerifyGopStatus;
 
   ZeroMem(&Gpu, sizeof(Gpu)); ZeroMem(&Audio, sizeof(Audio));
   ZeroMem(&Bridge, sizeof(Bridge)); ZeroMem(&Old, sizeof(Old));
+  ZeroMem(&GopContext, sizeof(GopContext));
   Bar1LogPrint(L"\n=== T7500 LINUX PCI RESOURCE MAP EMULATION ===\n");
   Bar1LogPrint(L"Scope: 00:03.0 -> 03:00.0 RX 570 + 03:00.1 HDMI audio only\n");
 
@@ -319,7 +324,11 @@ RunAmdLinuxMapTransaction(IN EFI_HANDLE ImageHandle)
     Old.PrefBaseHi == BRIDGE_PREF_BASE_HI && Old.PrefLimitHi == BRIDGE_PREF_LIMIT_HI;
   if (AlreadyTarget) {
     Status = MapVerify(&Gpu, &Audio, &Bridge, RebarOff, Old.RebarControl);
-    Bar1LogPrint(L"Target Linux resource map already present; no writes required.\n");
+    if (EFI_ERROR(Status)) goto Done;
+    GopStatus = DisconnectAmdGopDriver(ImageHandle, Gpu.Handle, &GopContext);
+    if (!EFI_ERROR(GopStatus)) GopDisconnected = TRUE;
+    else if (GopStatus != EFI_NOT_FOUND) { Status = GopStatus; goto Done; }
+    Bar1LogPrint(L"Target Linux resource map already present; no PCI writes required.\n");
     goto Done;
   }
 
@@ -349,6 +358,17 @@ RunAmdLinuxMapTransaction(IN EFI_HANDLE ImageHandle)
       (Old.BridgeCommand & 0x0003U) != 0x0003U) {
     Bar1LogPrint(L"ABORT: unexpected BAR type, ReBAR selector, or disabled bridge forwarding. No writes made.\n");
     Status = EFI_COMPROMISED_DATA; goto Done;
+  }
+  GopStatus = DisconnectAmdGopDriver(ImageHandle, Gpu.Handle, &GopContext);
+  if (!EFI_ERROR(GopStatus)) {
+    GopDisconnected = TRUE;
+    Bar1LogEvent(L"Clover RX 570 GOP disconnected before BAR0 relocation");
+  } else if (GopStatus == EFI_NOT_FOUND) {
+    Bar1LogEvent(L"No bound RX 570 GOP driver found; continuing without GOP rebind");
+  } else {
+    Bar1LogPrint(L"ABORT: could not safely disconnect RX 570 GOP driver: %r\n", GopStatus);
+    Status = GopStatus;
+    goto Done;
   }
   Bar1LogPrint(L"BAR types validated; firmware BAR addresses are captured dynamically for rollback.\n");
   Bar1LogPrint(L"Target: RP3 I/O D000-DFFF; NP DC000000-DC0FFFFF; PREF 300000000-47FFFFFFF.\n");
@@ -448,6 +468,24 @@ Rollback:
     }
   }
 Done:
+  if (GopDisconnected) {
+    GopStatus = ConnectAmdGopDriver(&GopContext);
+    Bar1LogStatus(L"RX 570 GOP driver reconnect", GopStatus);
+    VerifyGopStatus = VerifyAmdGopFramebuffer(
+                        ImageHandle,
+                        Gpu.Handle,
+                        GPU_BAR0_BASE,
+                        GPU_BAR0_SIZE
+                        );
+    Bar1LogStatus(L"RX 570 GOP framebuffer relocation verification", VerifyGopStatus);
+    if (EFI_ERROR(VerifyGopStatus) && !EFI_ERROR(Status)) {
+      Bar1LogPrint(L"ERROR: RX 570 GOP did not reallocate its framebuffer inside the new BAR0 aperture; Windows handoff suppressed.\n");
+      Status = VerifyGopStatus;
+    } else if (!EFI_ERROR(VerifyGopStatus)) {
+      Bar1LogEvent(L"RX 570 GOP framebuffer verified inside relocated 4-GiB BAR0");
+    }
+    ReleaseAmdGopDriverContext(&GopContext);
+  }
   MapCloseFunction(ImageHandle, &Audio);
   MapCloseFunction(ImageHandle, &Gpu);
   MapCloseFunction(ImageHandle, &Bridge);
