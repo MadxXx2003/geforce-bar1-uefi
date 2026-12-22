@@ -12,6 +12,7 @@
   src/GeForceBar1Uefi.c
   src/Bar1Log.c
   src/AmdLinuxMap.c
+  src/AmdGop.c
   src/LegacyPageProtect.c
   src/LegacyAcpiShadow.c
 [Packages]
@@ -31,6 +32,9 @@
   gEfiMemoryAttributeProtocolGuid
   gEfiCpuArchProtocolGuid
   gEfiPciIoProtocolGuid
+  gEfiGraphicsOutputProtocolGuid
+  gEfiDevicePathProtocolGuid
+  gEfiDriverBindingProtocolGuid
 
 [Guids]
   gEfiAcpi10TableGuid
