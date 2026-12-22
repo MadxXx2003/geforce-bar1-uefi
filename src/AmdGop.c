@@ -261,39 +261,6 @@ ConnectAmdGopDriver(IN AMD_GOP_DRIVER_CONTEXT *Context)
   return Status;
 }
 
-STATIC EFI_STATUS
-SetAmdGopMode1024x768(IN EFI_GRAPHICS_OUTPUT_PROTOCOL *Gop)
-{
-  EFI_STATUS Status;
-  EFI_GRAPHICS_OUTPUT_MODE_INFORMATION *Info;
-  UINTN InfoSize, Mode;
-
-  if (Gop == NULL || Gop->QueryMode == NULL || Gop->SetMode == NULL ||
-      Gop->Mode == NULL) return EFI_INVALID_PARAMETER;
-
-  for (Mode = 0; Mode < Gop->Mode->MaxMode; ++Mode) {
-    Info = NULL;
-    InfoSize = 0;
-    Status = Gop->QueryMode(Gop, (UINT32)Mode, &InfoSize, &Info);
-    if (EFI_ERROR(Status) || Info == NULL) {
-      if (Info != NULL) FreePool(Info);
-      continue;
-    }
-
-    if (Info->HorizontalResolution == 1024 &&
-        Info->VerticalResolution == 768) {
-      FreePool(Info);
-      if (Gop->Mode->Mode == Mode) return EFI_SUCCESS;
-      Status = Gop->SetMode(Gop, (UINT32)Mode);
-      Bar1LogStatus(L"AMD GOP SetMode 1024x768", Status);
-      return Status;
-    }
-    FreePool(Info);
-  }
-
-  Bar1LogEvent(L"AMD GOP: 1024x768 mode is not exposed by the reconnected driver");
-  return EFI_UNSUPPORTED;
-}
 
 EFI_STATUS EFIAPI
 VerifyAmdGopFramebuffer(
@@ -327,12 +294,6 @@ VerifyAmdGopFramebuffer(
     Bar1LogEvent(L"AMD GOP RECOVERY: GOP child exists but mode information is incomplete");
     CloseAmdGop(Agent, Handle);
     return EFI_COMPROMISED_DATA;
-  }
-
-  Status = SetAmdGopMode1024x768(Gop);
-  if (EFI_ERROR(Status)) {
-    CloseAmdGop(Agent, Handle);
-    return Status;
   }
 
   InAperture = FALSE;
