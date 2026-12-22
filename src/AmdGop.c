@@ -138,6 +138,7 @@ CaptureAmdGopFramebuffer(
   EFI_STATUS Status;
   EFI_HANDLE GopHandle;
   EFI_GRAPHICS_OUTPUT_PROTOCOL *Gop;
+  EFI_GRAPHICS_OUTPUT_BLT_PIXEL Pixel;
   EFI_PHYSICAL_ADDRESS FrameBufferBase;
   UINTN FrameBufferSize;
 
@@ -169,6 +170,21 @@ CaptureAmdGopFramebuffer(
     gBS->CloseProtocol(GopHandle, &gEfiGraphicsOutputProtocolGuid,
                        AgentHandle, NULL);
     return EFI_UNSUPPORTED;
+  }
+
+  if (Gop->Blt == NULL) {
+    gBS->CloseProtocol(GopHandle, &gEfiGraphicsOutputProtocolGuid,
+                       AgentHandle, NULL);
+    return EFI_UNSUPPORTED;
+  }
+  ZeroMem(&Pixel, sizeof(Pixel));
+  Status = Gop->Blt(Gop, &Pixel, EfiBltVideoToBltBuffer,
+                    0, 0, 0, 0, 1, 1, 0);
+  Bar1LogStatus(L"AMD GOP pre-relocation 1x1 VideoToBltBuffer test", Status);
+  if (EFI_ERROR(Status)) {
+    gBS->CloseProtocol(GopHandle, &gEfiGraphicsOutputProtocolGuid,
+                       AgentHandle, NULL);
+    return Status;
   }
 
   Context->AgentHandle = AgentHandle;
