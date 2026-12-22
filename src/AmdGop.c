@@ -13,15 +13,13 @@
 
 #define AMD_GOP_VENDOR_ID  0x1002
 #define AMD_GOP_DEVICE_ID  0x67DF
-#define AMD_GOP_BUS        4
-#define AMD_GOP_DEVICE     0
-#define AMD_GOP_FUNCTION   0
 #define OLD_BAR0_BASE      0x00000000E0000000ULL
 #define OLD_BAR0_SIZE      0x0000000010000000ULL
 
 STATIC EFI_STATUS
 OpenAmdGop(
   IN EFI_HANDLE Agent,
+  IN EFI_HANDLE Controller,
   OUT EFI_HANDLE *GopHandle,
   OUT EFI_GRAPHICS_OUTPUT_PROTOCOL **Gop
   )
@@ -65,8 +63,7 @@ OpenAmdGop(
                                    EFI_OPEN_PROTOCOL_GET_PROTOCOL);
         if (!EFI_ERROR(Status)) {
           Status = PciIo->GetLocation(PciIo, &Segment, &Bus, &Device, &Function);
-          if (!EFI_ERROR(Status) && Segment == 0 && Bus == AMD_GOP_BUS &&
-              Device == AMD_GOP_DEVICE && Function == AMD_GOP_FUNCTION) {
+          if (!EFI_ERROR(Status) && PciHandle == Controller) {
             Status = PciIo->Pci.Read(PciIo, EfiPciIoWidthUint32, 0, 1, &Id);
             if (!EFI_ERROR(Status) && (UINT16)Id == AMD_GOP_VENDOR_ID &&
                 (UINT16)(Id >> 16) == AMD_GOP_DEVICE_ID) Match = TRUE;
@@ -194,7 +191,7 @@ DisconnectAmdGopDriver(
 
   if (!ContextReady) {
     SetMem(Context, sizeof(*Context), 0);
-    Status = OpenAmdGop(Agent, &OldHandle, &OldGop);
+    Status = OpenAmdGop(Agent, Controller, &OldHandle, &OldGop);
     if (EFI_ERROR(Status)) return Status;
     if (OldGop->Mode == NULL || OldGop->Mode->Info == NULL ||
         OldGop->Mode->FrameBufferSize == 0) {
@@ -214,7 +211,7 @@ DisconnectAmdGopDriver(
   // A failed ConnectController may have left the parent driver bound even
   // when it did not finish creating a GOP child. Always ask UEFI to Stop it;
   // EFI_NOT_FOUND is benign only when no GOP child exists.
-  Status = OpenAmdGop(Agent, &OldHandle, &OldGop);
+  Status = OpenAmdGop(Agent, Controller, &OldHandle, &OldGop);
   if (Status == EFI_NOT_FOUND && Context->Disconnected) {
     Status = gBS->DisconnectController(Controller, Context->DriverImageHandle, NULL);
     if (Status == EFI_NOT_FOUND) return EFI_SUCCESS;
@@ -236,7 +233,7 @@ DisconnectAmdGopDriver(
   if (EFI_ERROR(Status)) return Status;
   Context->Disconnected = TRUE;
 
-  Status = OpenAmdGop(Agent, &OldHandle, &OldGop);
+  Status = OpenAmdGop(Agent, Controller, &OldHandle, &OldGop);
   if (!EFI_ERROR(Status)) {
     CloseAmdGop(Agent, OldHandle);
     Bar1LogPrint(L"AMD GOP: GOP child remains after successful disconnect\n");
@@ -271,6 +268,7 @@ ConnectAmdGopDriver(IN AMD_GOP_DRIVER_CONTEXT *Context)
 EFI_STATUS EFIAPI
 VerifyAmdGopFramebuffer(
   IN EFI_HANDLE Agent,
+  IN EFI_HANDLE Controller,
   IN EFI_PHYSICAL_ADDRESS ApertureBase,
   IN UINT64 ApertureSize
   )
@@ -287,17 +285,17 @@ VerifyAmdGopFramebuffer(
    */
   Handle = NULL;
   Gop = NULL;
-  Status = OpenAmdGop(Agent, &Handle, &Gop);
+  Status = OpenAmdGop(Agent, Controller, &Handle, &Gop);
   if (EFI_ERROR(Status)) {
-    Bar1LogPrint(L"AMD GOP DIAGNOSTIC: no RX 570 GOP child after reconnect: %r; not blocking Windows boot.\n",
+    Bar1LogPrint(L"AMD GOP RECOVERY: RX 570 GOP child missing after reconnect: %r.\n",
                  Status);
-    return EFI_SUCCESS;
+    return Status;
   }
 
   if (Gop->Mode == NULL || Gop->Mode->Info == NULL) {
-    Bar1LogEvent(L"AMD GOP DIAGNOSTIC: GOP child exists but mode information is incomplete; not blocking Windows boot");
+    Bar1LogEvent(L"AMD GOP RECOVERY: GOP child exists but mode information is incomplete");
     CloseAmdGop(Agent, Handle);
-    return EFI_SUCCESS;
+    return EFI_COMPROMISED_DATA;
   }
 
   InAperture = FALSE;
@@ -311,7 +309,7 @@ VerifyAmdGopFramebuffer(
     }
   }
 
-  Bar1LogPrint(L"AMD GOP DIAGNOSTIC ONLY: handle=%p mode=%u %ux%u framebuffer=0x%016Lx size=0x%Lx target-aperture=0x%016Lx size=0x%Lx address-check=%s (non-fatal)\n",
+  Bar1LogPrint(L"AMD GOP RELOCATION CHECK: handle=%p mode=%u %ux%u framebuffer=0x%016Lx size=0x%Lx target-aperture=0x%016Lx size=0x%Lx address-check=%s\n",
                Handle, Gop->Mode->Mode,
                Gop->Mode->Info->HorizontalResolution,
                Gop->Mode->Info->VerticalResolution,
@@ -320,7 +318,7 @@ VerifyAmdGopFramebuffer(
                ApertureBase, ApertureSize,
                InAperture ? L"inside" : L"outside");
   CloseAmdGop(Agent, Handle);
-  return EFI_SUCCESS;
+  return InAperture ? EFI_SUCCESS : EFI_DEVICE_ERROR;
 }
 
 VOID EFIAPI
