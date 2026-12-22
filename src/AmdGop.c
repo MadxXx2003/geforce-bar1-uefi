@@ -19,6 +19,50 @@
 #define AMD_GOP_VENDOR_ID  0x1002
 #define AMD_GOP_DEVICE_ID  0x67DF
 
+#define AMD_GOP_TEST_WIDTH  8
+#define AMD_GOP_TEST_HEIGHT 8
+
+STATIC EFI_STATUS
+TestAmdGopBltRoundTrip(IN EFI_GRAPHICS_OUTPUT_PROTOCOL *Gop)
+{
+  EFI_GRAPHICS_OUTPUT_BLT_PIXEL *Pixels;
+  UINTN BufferBytes;
+  EFI_STATUS ReadStatus, WriteStatus, Result;
+
+  if (Gop == NULL || Gop->Blt == NULL)
+    return EFI_UNSUPPORTED;
+
+  BufferBytes = AMD_GOP_TEST_WIDTH * AMD_GOP_TEST_HEIGHT *
+                sizeof(EFI_GRAPHICS_OUTPUT_BLT_PIXEL);
+  Pixels = AllocatePool(BufferBytes);
+  if (Pixels == NULL) return EFI_OUT_OF_RESOURCES;
+
+  ReadStatus = Gop->Blt(
+                   Gop, Pixels, EfiBltVideoToBltBuffer,
+                   0, 0, 0, 0,
+                   AMD_GOP_TEST_WIDTH, AMD_GOP_TEST_HEIGHT,
+                   AMD_GOP_TEST_WIDTH * sizeof(EFI_GRAPHICS_OUTPUT_BLT_PIXEL));
+  Bar1LogStatus(L"AMD GOP BLT VideoToBltBuffer", ReadStatus);
+
+  WriteStatus = EFI_NOT_STARTED;
+  if (!EFI_ERROR(ReadStatus)) {
+    /*
+     * Write back the exact pixels just read. This exercises both GOP BLT
+     * directions without intentionally changing the visible image.
+     */
+    WriteStatus = Gop->Blt(
+                      Gop, Pixels, EfiBltBufferToVideo,
+                      0, 0, 0, 0,
+                      AMD_GOP_TEST_WIDTH, AMD_GOP_TEST_HEIGHT,
+                      AMD_GOP_TEST_WIDTH * sizeof(EFI_GRAPHICS_OUTPUT_BLT_PIXEL));
+    Bar1LogStatus(L"AMD GOP BLT BltBufferToVideo (same pixels)", WriteStatus);
+  }
+
+  Result = EFI_ERROR(ReadStatus) ? ReadStatus : WriteStatus;
+  FreePool(Pixels);
+  return Result;
+}
+
 STATIC BOOLEAN
 RangeFits(
   IN UINT64 Base,
@@ -138,7 +182,6 @@ CaptureAmdGopFramebuffer(
   EFI_STATUS Status;
   EFI_HANDLE GopHandle;
   EFI_GRAPHICS_OUTPUT_PROTOCOL *Gop;
-  EFI_GRAPHICS_OUTPUT_BLT_PIXEL Pixel;
   EFI_PHYSICAL_ADDRESS FrameBufferBase;
   UINTN FrameBufferSize;
 
@@ -172,15 +215,8 @@ CaptureAmdGopFramebuffer(
     return EFI_UNSUPPORTED;
   }
 
-  if (Gop->Blt == NULL) {
-    gBS->CloseProtocol(GopHandle, &gEfiGraphicsOutputProtocolGuid,
-                       AgentHandle, NULL);
-    return EFI_UNSUPPORTED;
-  }
-  ZeroMem(&Pixel, sizeof(Pixel));
-  Status = Gop->Blt(Gop, &Pixel, EfiBltVideoToBltBuffer,
-                    0, 0, 0, 0, 1, 1, 0);
-  Bar1LogStatus(L"AMD GOP pre-relocation 1x1 VideoToBltBuffer test", Status);
+  Status = TestAmdGopBltRoundTrip(Gop);
+  Bar1LogStatus(L"AMD GOP pre-relocation 8x8 BLT round-trip", Status);
   if (EFI_ERROR(Status)) {
     gBS->CloseProtocol(GopHandle, &gEfiGraphicsOutputProtocolGuid,
                        AgentHandle, NULL);
@@ -215,7 +251,6 @@ RelocateAmdGopFramebuffer(
 {
   EFI_GRAPHICS_OUTPUT_PROTOCOL *Gop;
   EFI_PHYSICAL_ADDRESS Offset, NewFrameBufferBase;
-  EFI_GRAPHICS_OUTPUT_BLT_PIXEL Pixel;
   EFI_STATUS Status;
 
   if (Context == NULL || !Context->Captured || Context->Gop == NULL ||
@@ -224,7 +259,6 @@ RelocateAmdGopFramebuffer(
   }
 
   Gop = Context->Gop;
-  if (Gop->Blt == NULL) return EFI_UNSUPPORTED;
   if (Gop->Mode == NULL || Gop->Mode->Info == NULL ||
       Gop->Mode->FrameBufferBase != Context->OriginalFrameBufferBase ||
       Gop->Mode->FrameBufferSize != Context->FrameBufferSize) {
@@ -265,10 +299,8 @@ RelocateAmdGopFramebuffer(
    * Read one pixel through the existing GOP BLT implementation. This is a
    * non-destructive smoke test: VideoToBltBuffer does not write to the screen.
    */
-  ZeroMem(&Pixel, sizeof(Pixel));
-  Status = Gop->Blt(Gop, &Pixel, EfiBltVideoToBltBuffer,
-                    0, 0, 0, 0, 1, 1, 0);
-  Bar1LogStatus(L"AMD GOP post-relocation 1x1 VideoToBltBuffer test", Status);
+  Status = TestAmdGopBltRoundTrip(Gop);
+  Bar1LogStatus(L"AMD GOP post-relocation 8x8 BLT round-trip", Status);
   if (EFI_ERROR(Status)) {
     Gop->Mode->FrameBufferBase = Context->OriginalFrameBufferBase;
     Context->Relocated = FALSE;
