@@ -29,7 +29,10 @@ TestAmdGopBltRoundTrip(IN EFI_GRAPHICS_OUTPUT_PROTOCOL *Gop)
   UINTN BufferBytes;
   EFI_STATUS ReadStatus, WriteStatus, Result;
 
-  if (Gop == NULL || Gop->Blt == NULL)
+  if (Gop == NULL || Gop->Blt == NULL || Gop->Mode == NULL ||
+      Gop->Mode->Info == NULL ||
+      Gop->Mode->Info->HorizontalResolution < AMD_GOP_TEST_WIDTH ||
+      Gop->Mode->Info->VerticalResolution < AMD_GOP_TEST_HEIGHT)
     return EFI_UNSUPPORTED;
 
   BufferBytes = AMD_GOP_TEST_WIDTH * AMD_GOP_TEST_HEIGHT *
@@ -296,8 +299,8 @@ RelocateAmdGopFramebuffer(
   Context->Relocated = TRUE;
 
   /*
-   * Read one pixel through the existing GOP BLT implementation. This is a
-   * non-destructive smoke test: VideoToBltBuffer does not write to the screen.
+   * Exercise both directions through the existing GOP BLT implementation.
+   * The test writes the exact pixels it just read back to the same rectangle.
    */
   Status = TestAmdGopBltRoundTrip(Gop);
   Bar1LogStatus(L"AMD GOP post-relocation 8x8 BLT round-trip", Status);
@@ -307,7 +310,7 @@ RelocateAmdGopFramebuffer(
     return Status;
   }
 
-  Bar1LogEvent(L"AMD GOP framebuffer descriptor relocated at the same BAR0 offset; GOP BLT read test passed");
+  Bar1LogEvent(L"AMD GOP framebuffer descriptor relocated at the same BAR0 offset; GOP BLT round-trip passed");
   return EFI_SUCCESS;
 }
 
