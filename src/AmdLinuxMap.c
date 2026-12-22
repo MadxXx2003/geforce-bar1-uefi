@@ -471,6 +471,10 @@ Done:
   if (GopDisconnected) {
     GopStatus = ConnectAmdGopDriver(&GopContext);
     Bar1LogStatus(L"RX 570 GOP driver reconnect", GopStatus);
+    if (EFI_ERROR(GopStatus) && !EFI_ERROR(Status)) {
+      Bar1LogPrint(L"ERROR: RX 570 GOP driver reconnect failed; Windows handoff suppressed.\n");
+      Status = GopStatus;
+    }
     VerifyGopStatus = VerifyAmdGopFramebuffer(
                         ImageHandle,
                         Gpu.Handle,
@@ -478,11 +482,14 @@ Done:
                         GPU_BAR0_SIZE
                         );
     Bar1LogStatus(L"RX 570 GOP framebuffer relocation verification", VerifyGopStatus);
-    if (EFI_ERROR(VerifyGopStatus) && !EFI_ERROR(Status)) {
-      Bar1LogPrint(L"ERROR: RX 570 GOP did not reallocate its framebuffer inside the new BAR0 aperture; Windows handoff suppressed.\n");
-      Status = VerifyGopStatus;
-    } else if (!EFI_ERROR(VerifyGopStatus)) {
-      Bar1LogEvent(L"RX 570 GOP framebuffer verified inside relocated 4-GiB BAR0");
+    if (EFI_ERROR(VerifyGopStatus)) {
+      Bar1LogStatus(L"WARNING: RX 570 GOP post-reconnect diagnostic", VerifyGopStatus);
+      if (!EFI_ERROR(Status)) {
+        Bar1LogPrint(L"ERROR: RX 570 GOP could not be reopened or its mode could not be validated; Windows handoff suppressed.\n");
+        Status = VerifyGopStatus;
+      }
+    } else {
+      Bar1LogEvent(L"RX 570 GOP child and active mode verified; framebuffer aperture placement is diagnostic only");
     }
     ReleaseAmdGopDriverContext(&GopContext);
   }
